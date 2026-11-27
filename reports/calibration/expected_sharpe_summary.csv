@@ -1,0 +1,7 @@
+,tft_expected_log_sharpe,tft_expected_log_sharpe,tft_expected_log_sharpe,tft_expected_log_sharpe,lgbm_expected_log_sharpe,lgbm_expected_log_sharpe,lgbm_expected_log_sharpe,lgbm_expected_log_sharpe,har_expected_log_sharpe,har_expected_log_sharpe,har_expected_log_sharpe,har_expected_log_sharpe
+,mean,std,min,max,mean,std,min,max,mean,std,min,max
+fold,,,,,,,,,,,,
+2019,0.57879,0.24438,-0.00851,1.54718,-0.32231,0.09172,-0.60817,-0.10475,-0.30777,0.08863,-0.69654,-0.10832
+2020,0.29627,0.20553,-0.62278,1.18696,-0.15536,0.08979,-0.56648,-0.06119,-0.15661,0.08583,-0.63833,-0.03624
+2021,0.57396,0.22562,0.07901,1.32125,-0.20074,0.06759,-0.43295,-0.05934,-0.19362,0.06185,-0.52094,-0.06203
+2022,0.39271,0.23667,-0.22797,1.27215,-0.20163,0.07269,-0.56483,-0.05185,-0.20802,0.06699,-0.58689,-0.04646

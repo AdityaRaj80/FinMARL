@@ -42,6 +42,14 @@ def load_riskfree(until=None):
     return pd.read_parquet(PROCESSED / "riskfree.parquet").loc[:until]
 
 
+def load_news(until=None, columns=None):
+    """Local canonical news table, limited by first usable session, not publication date."""
+    until = dev_end() if until is None else pd.Timestamp(until)
+    check_dev_cutoff(until)
+    return pd.read_parquet(PROCESSED / "news.parquet", columns=columns,
+                           filters=[("eligible_session", "<=", until)])
+
+
 def riskfree_from_tbill(tbill_pct, sessions):
     """Bond-equivalent yield from a 3-month T-bill discount rate, plus cash earned to the next session."""
     d = tbill_pct.sort_index().ffill(limit=5).reindex(sessions) / 100

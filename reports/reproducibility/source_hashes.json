@@ -1,0 +1,14 @@
+{
+  "FNSPID_data/Stock_news/nasdaq_exteral_data.csv": {
+    "bytes": 23232979597,
+    "sha256": "1a7a3eb8e6b97ec19f286f2cfca3371542bddb272ab1eb8f36e33ad98fa5c4da"
+  },
+  "FNSPID_data/Stock_news/All_external.csv": {
+    "bytes": 5731397037,
+    "sha256": "5d4c018036bd82ca821da71b7a9c0c7db3289642e0fc6f897ea69f4a0c5135c3"
+  },
+  "FNSPID_data/Stock_price/full_history.zip": {
+    "bytes": 589525596,
+    "sha256": "03da4fce7ebea90d5715ba3501773d410ae663b617027b338ef000a9955dab91"
+  }
+}

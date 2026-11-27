@@ -1,0 +1,13 @@
+{
+  "model": "ProsusAI/finbert",
+  "revision": "0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031",
+  "max_length": 128,
+  "input_rows": 219889,
+  "eligible_rows": 113663,
+  "unique_texts": 83328,
+  "session_rows": 50350,
+  "last_session": "2022-12-30",
+  "text": "headlines only; late edits and hindsight excluded",
+  "frozen_test_read": false,
+  "projection_seed": 0
+}

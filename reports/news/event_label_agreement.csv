@@ -1,0 +1,15 @@
+event,reviewed_event,rows
+analyst,analyst,4
+capital_return,capital_return,4
+earnings,capital_return,1
+earnings,earnings,3
+legal,legal,4
+macro,macro,3
+macro,other,1
+management,legal,1
+management,other,3
+merger,merger,4
+other,earnings,1
+other,other,3
+product,legal,1
+product,product,3

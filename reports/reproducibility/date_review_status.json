@@ -1,0 +1,8 @@
+{
+  "total": 120,
+  "independently_verified": 2,
+  "pending": 118,
+  "status": "open",
+  "checklist": "reports/data_audit/manual_date_review.csv (private)",
+  "reason": "Independent source evidence and a named reviewer are required; automated timing tests are separate."
+}

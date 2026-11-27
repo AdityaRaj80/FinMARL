@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from aegis.data import DevelopmentOnlyError, check_dev_cutoff, riskfree_from_tbill
+from aegis.data import DevelopmentOnlyError, check_dev_cutoff, load_news, riskfree_from_tbill
 
 
 def test_cutoff_inside_validation_is_allowed():
@@ -14,6 +14,11 @@ def test_cutoff_inside_validation_is_allowed():
 def test_cutoff_inside_frozen_test_raises():
     with pytest.raises(DevelopmentOnlyError):
         check_dev_cutoff("2023-01-03")
+
+
+def test_news_loader_refuses_the_frozen_test_before_reading_any_file():
+    with pytest.raises(DevelopmentOnlyError):
+        load_news("2023-01-03")
 
 
 def test_tbill_discount_rate_becomes_a_bond_equivalent_yield():

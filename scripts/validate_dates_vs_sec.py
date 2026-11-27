@@ -79,7 +79,7 @@ def load_news():
     mapping = ", ".join(f"('{r}', '{c}')" for r, c in NEWS_SYMBOLS.items())
     con = duckdb.connect()
     con.sql(f"CREATE TABLE alias(raw VARCHAR, ticker VARCHAR); INSERT INTO alias VALUES {mapping}")
-    path = (ROOT / "Stock_news" / "nasdaq_exteral_data.csv").as_posix()
+    path = (ROOT / "FNSPID_data" / "Stock_news" / "nasdaq_exteral_data.csv").as_posix()
     return con.sql(f"""
         SELECT a.ticker, r.Date AS published_raw, r.Article_title AS title, r.Url AS url
         FROM read_csv('{path}', all_varchar=true, header=true, ignore_errors=true) r

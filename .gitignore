@@ -13,6 +13,8 @@ reports/data_audit/sec_date_check.csv
 reports/data_audit/temporal_join_sample.csv
 reports/data_tables/news_leak_test.csv
 reports/data_tables/news_leak_review.csv
+reports/data_audit/manual_date_review.csv
+reports/news/event_label_review.csv
 
 # Python
 __pycache__/

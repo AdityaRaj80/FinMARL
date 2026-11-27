@@ -1,0 +1,8 @@
+{
+  "method": "rolling 252-session empirical interval scaling; 126-session minimum",
+  "comparison": "prior completed folds, pooled Student-t scale NLL (initial diagnostic; did not improve TFT)",
+  "first_fold": "identity until 126 unique sessions of out-of-sample labels mature",
+  "frozen_test_read": false,
+  "status": "rolling method added after the pooled diagnostic; development research, no holdout validation",
+  "expected_sharpe": "log-return approximation, Student-t std, decision-time yield, 5 bps per side"
+}

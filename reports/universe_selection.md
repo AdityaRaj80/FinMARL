@@ -39,7 +39,7 @@ No news counts and no returns were used to choose names.
 
 \* liquidity fill. **Reserves, in order:** T, DIS, WFC, CMCSA, JNJ.
 
-Seven of the original twelve survive the rule: AAPL, MSFT, AMZN, GOOGL, META, JPM, XOM, plus BAC and WMT from the extension. NVDA and AMD drop out for the reasons above; JNJ is the 5th reserve.
+Nine of the original twelve survive the rule: AAPL, MSFT, AMZN, GOOGL, META, JPM, XOM, BAC and WMT. NVDA and AMD drop out for the reasons above; JNJ is the 5th reserve.
 
 **Sector balance.** The largest sector holds 3 of 25 names (12%), so the plan's 40% sector cap and 15% single-name cap bind rarely. Tech-like exposure (IT + Communication Services) is 6 of 25 names. In the original list it was 6 of 12.
 

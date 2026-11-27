@@ -1,0 +1,24 @@
+# Fixed before the first news-conditioned score on 2026-11-28. Development data only.
+finbert:
+  model: ProsusAI/finbert
+  revision: 0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031
+  max_length: 128
+  batch_size: 128
+  embedding_dimensions: 32
+  text: headline_only
+  source: alpaca
+  exclude_updates_after_decision: true
+  exclude_hindsight_primary: true
+experiment:
+  # Freeze the existing TFT encoder. Fit a linear news fusion head on the purged
+  # early-stopping year only; no end-to-end TFT retraining or validation tuning.
+  fusion: frozen_tft_ridge_residual
+  alpha: 1000.0
+  impact_alpha: 1000.0
+  seeds: [0, 1, 2]
+  primary: daily_mean_student_t_nll_plus_qlike
+  bootstrap_block: 20
+  bootstrap_samples: 2000
+  news_tiers_fit_until: 2018-12-31
+  controls: [no_news, finbert, impact, shuffled_stocks, shuffled_time, random_embeddings]
+  promotion: paired_primary_gap_ci_below_zero_and_no_worse_return_nll_or_qlike

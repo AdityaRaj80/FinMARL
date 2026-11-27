@@ -1,0 +1,29 @@
+{
+  "checked_on": "2026-11-28",
+  "tests": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "105",
+    "time": "38.365"
+  },
+  "python_syntax_files": 44,
+  "pip_check": "passed",
+  "raw_fnspid_hashes_verified": 3,
+  "news_inference_reference": "exact match with the official classifier forward on two smoke headlines",
+  "frozen_market_test_used": false,
+  "independent_date_review": {
+    "corroborated": 2,
+    "pending": 118
+  },
+  "packages": {
+    "numpy": "2.4.6",
+    "pandas": "3.0.3",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.13.1",
+    "huggingface-hub": "1.23.0",
+    "lightgbm": "4.6.0",
+    "pytest": "9.1.1"
+  }
+}

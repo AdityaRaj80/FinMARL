@@ -1,6 +1,6 @@
 # AEGIS 3.0: Project Status and Architecture
 
-**Status date:** 2026-10-30
+**Status date:** 2026-11-28
 
 AEGIS (Adaptive Evidence-Gated Intelligence System) is an applied AI/ML portfolio project, not a live trading system. Once built, it will:
 - forecast the 5-day return and volatility of 25 US stocks, giving an expected Sharpe estimate;
@@ -10,7 +10,7 @@ AEGIS (Adaptive Evidence-Gated Intelligence System) is an applied AI/ML portfoli
 
 All trading is paper trading. There are no broker connections, leverage or short positions.
 
-**Where we are:** the data foundation, the price-only baselines and the TFT vs PatchTST comparison are finished. Next-week returns were not reliably predictable from prices, volatility was, and no active strategy clearly beat equal weight. TFT won the comparison but didn't clear the full bar, so LightGBM and pooled HAR stay the default and TFT is the challenger for the news stage. Calibration and the ex-ante Sharpe are the remaining forecaster work.
+**Where we are:** the data foundation, price-only baselines, deep-forecaster comparison, calibration implementation and first news experiments are finished. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md).
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -20,14 +20,14 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 | Stage | Plan gate | Status | Evidence |
 |---|---|---|---|
-| Data audit | F0 | **Passed, 1 item open** (120 manual date checks) | [data_audit.md](../reports/data_audit.md) |
+| Data audit | F0 | **Passed with independent review open** (2 dates corroborated; 118 pending) | [data_audit.md](../reports/data_audit.md) |
 | News source after 2023 | G0 | **Passed for a non-commercial prototype** | [source_decision.md](../reports/source_decision.md) |
 | Universe | Universe gate | **Done** | [universe_selection.md](../reports/universe_selection.md) |
 | Splits | — | **Done** | [splits.yaml](../configs/splits.yaml) |
 | Canonical tables | — | **Done** | [data_tables.md](../reports/data_tables.md) |
 | Price-only baselines | B0 | **Done** | [baselines.md](../reports/baselines.md) |
-| Main forecaster | B0 | **Compared, bar not cleared**; TFT passes volatility and distribution, fails return and strategy. Calibration open | [forecasters.md](../reports/forecasters.md) |
-| News value | N0 | Not started | — |
+| Main forecaster | B0 | **Compared; calibration evaluated, coverage imperfect**; TFT is not promoted | [forecasters.md](../reports/forecasters.md) |
+| News value | N0 | **Primary late-fusion experiment failed**; simpler count/event features remain exploratory | [news.md](../reports/news.md) |
 | RAG reliability | R0 | Not started | — |
 | MARL value | M0 | Not started | — |
 | Continual learning | A0 | Not started | — |
@@ -204,10 +204,10 @@ The report fixes [the bar for later models](../reports/baselines.md#the-bar-for-
 
 | Location | Contents |
 |---|---|
-| `configs/` | `universe.yaml`, `splits.yaml` |
+| `configs/` | Universe, splits, forecaster comparison and news experiment settings |
 | `scripts/` | Audit, SEC check, Alpaca pull, universe, price, news and risk-free builders, baseline runner |
-| `src/aegis/` | Data access, features, splits, backtest, metrics, baseline models |
-| `tests/` | 50 automated tests |
+| `src/aegis/` | Data access, price/news features, splits, backtest, metrics, baseline/deep models, training, calibration and news heads |
+| `tests/` | 105 automated tests |
 | `reports/` | `data_audit.md`, `source_decision.md`, `universe_selection.md`, `data_tables.md`, `baselines.md`, plus check tables in `reports/data_audit/`, `reports/data_tables/` and `reports/baselines/` |
 | `data/external/` | Alpaca files (480), SEC filings cache, universe inputs, frozen Yahoo snapshot |
 | `data/interim/fnspid/` | FNSPID subset for the current universe |
@@ -217,9 +217,13 @@ The report fixes [the bar for later models](../reports/baselines.md#the-bar-for-
 
 ---
 
+### 2.12 Reproducibility, calibration and first news experiment
+
+The 2026-11-28 work repaired input paths, ticker/alias defaults and source hashes; added the data/model rights register and news timing tests; implemented causal calibration and expected log-return Sharpe; and evaluated frozen FinBERT and stock-aware impact features. The primary news gate failed. See the three linked reports at the top for exact methods, evidence, remaining checks and limitations. The 2023 market holdout remains unused.
+
 ## 3. Detailed architecture
 
-Sections 3.1–3.3 describe rules and data that already exist. Everything after that is the **planned design**. Agent details, thresholds and hyperparameters are starting points and may change based on the gates.
+This section includes both implemented components and the target design. The status table and linked experiment reports identify what has actually been tested. Price features, forecasting, calibration and the first late-fusion news variant exist; RAG, MARL, continual learning and serving remain planned. Agent details, thresholds and hyperparameters below are starting points and may change based on the gates.
 
 ### 3.1 Design rules
 
@@ -247,7 +251,7 @@ Sections 3.1–3.3 describe rules and data that already exist. Everything after 
             |                                        |
             v                                        v
 +------------------------------+   +---------------------------------+
-| 2. PRICE FEATURES    [PLAN]  |   | 3. NEWS INTELLIGENCE     [PLAN] |
+| 2. PRICE FEATURES   [BUILT]  |   | 3. NEWS INTELLIGENCE     [PLAN] |
 | returns, volatility, volume, |   | FinBERT sentiment, stock-aware  |
 | market context               |   | impact head, session features   |
 +------------------------------+   +---------------------------------+
@@ -261,7 +265,7 @@ Sections 3.1–3.3 describe rules and data that already exist. Everything after 
             |                                        |
             v                                        v
 +--------------------------------------------------------------------+
-| 5. FORECASTER                                               [PLAN] |
+| 5. FORECASTER                                              [BUILT] |
 | 5-day return distribution + volatility -> expected Sharpe          |
 +--------------------------------------------------------------------+
                                   |
@@ -513,7 +517,7 @@ aegis/
   docs/         architecture, assumptions, data rights, model cards
 ```
 
-Today `src/aegis/` is a flat package with data access, features, splits, backtest, metrics and baseline models. It grows into this layout as needed.
+Today `src/aegis/` is a flat package with data access, price/news features, splits, backtest, metrics, baseline/deep models, training, calibration and news heads. It grows into this layout as needed.
 
 ### 3.13 Testing
 
@@ -531,39 +535,41 @@ Today `src/aegis/` is a flat package with data access, features, splits, backtes
 
 ## 4. What remains
 
-### Step 0: Housekeeping before baselines
+### Step 0: Reproducibility — code fixes complete, independent date review open
 
 | Task | Why |
 |---|---|
-| **Done:** local git, `.gitignore`, pinned `requirements.txt`, risk-free series | Remote set to the GitHub repo; nothing committed or pushed yet |
-| Point scripts to `FNSPID_data/` | `build_fnspid_subset.py` and `validate_dates_vs_sec.py` still expect the old root paths and would fail |
-| Update the default Alpaca ticker list | The default `pull` still has the old list; the 15 added tickers and aliases were passed by hand |
-| Restore FNSPID file hashes in the build manifest | The rebuild skipped hashing; the old hashes are in `build_manifest_v1_old_universe.json` |
-| Fix the wording in `universe_selection.md` | It says seven of the original twelve survive; the correct count is nine |
-| Do the 120 manual FNSPID date checks | The last open F0 item |
-| Write a data-rights matrix | Alpaca, FNSPID, Yahoo and FinBERT weights all need recorded limits |
-| Move key checks into automated tests | Today's eligibility checks were run by hand or as build assertions |
+| **Done:** GitHub sync, `.gitignore`, pinned requirements, risk-free series | Code and aggregate reports are versioned; private inputs stay local |
+| **Done:** FNSPID input paths | Builders and SEC checker use `FNSPID_data/` |
+| **Done:** Alpaca default tickers and aliases | Derived from the current universe configuration |
+| **Done:** source hashes | All three raw files rehashed and matched to their original SHA256 values |
+| **Done:** universe wording | Nine of the original twelve survive |
+| **Open:** 118 independent date checks | Two publisher dates corroborated; most original URLs are unavailable; private checklist prepared |
+| **Done:** rights register | [DATA_RIGHTS.md](DATA_RIGHTS.md); licensing permission for deployment is not inferred |
+| **Done:** automated eligibility checks | Cutoff, holiday, half-day, DST, duplicates, missingness and frozen-period guard tested |
+
 
 ### Step 1: Price-only baselines (gate B0): done
 
 Results and the bar for later models are in [baselines.md](../reports/baselines.md).
 
-### Step 2: Main forecaster (gate B0): compared, calibration open
+### Step 2: Main forecaster — comparison and calibration implemented
 
-1. Done: build the dual-head model and test it on 2 stocks, then all 25.
-2. Done: choose PatchTST or TFT on validation data, and stop using the other. TFT won and PatchTST is dropped.
-3. Open: calibrate it and compute the expected Sharpe. Coverage fell to 84.5% in 2022, so this matters.
+1. Done: implement the shared dual-head TFT and PatchTST and compare all 25 stocks.
+2. Done: retain TFT as challenger; PatchTST is dropped. LightGBM and pooled HAR stay default.
+3. Done: evaluate prior-fold likelihood scaling and rolling past-only interval calibration.
+4. Done: compute cost-adjusted model-implied log-return Sharpe using Student-t standard deviation and decision-time yields.
 
-**Done when:** it is scored against [the bar](../reports/baselines.md#the-bar-for-later-models). If it doesn't clear it, the simpler model stays the default. **Result:** TFT didn't clear the full bar, so LightGBM and pooled HAR stay the default. Details are in [forecasters.md](../reports/forecasters.md).
+**Result:** rolling calibration improves aggregate coverage, but TFT's 2022 coverage is 87.3% rather than the nominal 90%. This remains an uncertainty limitation, not a cleared gate. [Calibration report](../reports/calibration.md).
 
-### Step 3: News features (gate N0)
+### Step 3: News features — first experiment complete, primary gate failed
 
-1. Run frozen FinBERT once over deduplicated text and cache it.
-2. Build session features and test B3.
-3. Label a small set of event types by hand, then build the impact head for B4.
-4. Run the negative controls and the news-tier comparison.
+1. Done: cache frozen FinBERT probabilities and projected text coordinates for 83,328 unique development headlines.
+2. Done: build separate own-company/context session features with explicit missingness, past-only count scaling and event counts.
+3. Done: review 36 training-period event labels with Codex and build a beta-adjusted stock-aware impact head. Independent human label validation remains open.
+4. Done: evaluate frozen TFT late fusion and matched LightGBM news models on four folds and three seeds, with shuffles, random coordinates, count/event controls, news tiers and portfolio backtests.
 
-**Done when:** news helps on a pre-chosen main metric without hurting the others. If it doesn't, news stays as explanation only and no claim of signal is made.
+**Result:** FinBERT late fusion and the impact head worsen forecasts. LightGBM has a small news-feature improvement, but count/event features without FinBERT sentiment match it. No model or strategy is promoted. This tests a frozen encoder with a linear fusion head; end-to-end news-conditioned TFT retraining has not been run. [News report](../reports/news.md).
 
 ### Step 4: RAG (gate R0)
 
@@ -602,7 +608,7 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 1. Build the API, the dashboard and live ingestion.
 2. Build the four red-team demos: stale headline, conflicting earnings numbers, an agent overusing the auditor, and model drift.
 3. Run the frozen test once for each finished model, then the external period.
-4. Write the model card, scorecard, README and a 90-second video.
+4. Write the model card, scorecard and a 90-second video; expand the existing research README for release.
 5. Run a rights and privacy check.
 
 **Done when:** a working demo and a sanitised public repository exist, with honest results. The public repository contains code and aggregate metrics only.
@@ -616,7 +622,7 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 | Hindsight in the stock list | Reduced by the fixed rule, not removed; 111 members have no free data |
 | Future information in the data | No confirmed leaks; one row unverified; `edited_after_1h` bodies need care |
 | Prices alone show no reliable return signal | Measured in the baselines; later layers must beat a shuffled control |
-| News may add nothing | Open; this is what N0 tests |
+| News may add nothing | Tested late fusion failed; count/event features help a little, while FinBERT sentiment adds no demonstrated value |
 | MAPPO may not beat simple rules | Open; a loss is an accepted outcome |
 | Sparse news on 8 stocks | Handled with explicit missing flags and a price-only fallback |
 | Single price vendor | FNSPID's post-2020 prices match Yahoo because they appear to come from Yahoo, so no independent check exists yet |
@@ -635,4 +641,4 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 | Add a second price vendor for an independent check? | No for now; revisit before public release |
 | Budget for rented GPU time? | Use the local GPU until a measured need appears |
 | Public demo or a recorded private demo? | Decide at gate D0, after the rights check |
-| Do the 120 FNSPID date checks yourself or have me prepare them for review? | I prepare the sheet; you confirm the final calls |
+| Independent source evidence for 118 remaining date checks | Keep these open until publisher or archived publication dates can be verified |

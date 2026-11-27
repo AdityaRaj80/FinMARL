@@ -1,0 +1,16 @@
+{
+  "primary_candidate": "finbert",
+  "reference": "no_news",
+  "passed": false,
+  "primary_gap": {
+    "model": "finbert",
+    "reference": "no_news",
+    "primary_gap": 0.021626004581214966,
+    "lo": 0.011928599958692129,
+    "hi": 0.03187590440292037
+  },
+  "architecture": "frozen TFT plus Ridge late fusion, not end-to-end retraining",
+  "impact": "rule-assisted event taxonomy; needs independent human label validation",
+  "frozen_test_read": false,
+  "default": "LightGBM and pooled HAR remain default; this experiment does not promote a trading strategy"
+}

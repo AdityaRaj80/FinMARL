@@ -1,0 +1,10 @@
+model,reference,primary_gap,lo,hi
+finbert,no_news,0.021626,0.011929,0.031876
+har,no_news,-0.134999,-0.215314,-0.066108
+impact,no_news,0.030503,0.018237,0.044101
+lgbm_news,lgbm_price,-0.004248,-0.007444,-0.001164
+lgbm_price,no_news,-0.126892,-0.188529,-0.068989
+random_embeddings,no_news,0.0264,0.016599,0.037246
+raw_tft,no_news,-0.157802,-0.235103,-0.093693
+shuffled_stocks,no_news,0.002482,-0.002149,0.008018
+shuffled_time,no_news,0.014631,0.005981,0.023249

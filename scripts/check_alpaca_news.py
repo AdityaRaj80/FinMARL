@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -30,9 +31,15 @@ URL = "https://data.alpaca.markets/v1beta1/news"
 OUT = ROOT / "data" / "external" / "alpaca"
 REPORT = ROOT / "reports" / "data_audit"
 NY = "America/New_York"
-TICKERS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "JPM", "XOM", "AMD", "BAC", "JNJ", "WMT",
-           "INTC", "WFC", "CVX", "MRK", "KO", "GS", "SBUX", "QCOM", "T", "GE", "MS", "CRM", "FB"]
-ALIASES = {"FB": "META", "PCLN": "BKNG", "DWDP": "DD"}  # pre-rename tickers (Meta 2022, Booking 2018, DowDuPont 2017-19)
+def default_tickers():
+    """Current tradeable universe and its historical news aliases, in stable order."""
+    cfg = yaml.safe_load((ROOT / "configs" / "universe.yaml").read_text())
+    names = [t for group in cfg["universe"].values() for t in group]
+    return list(dict.fromkeys(names + [a for a, t in cfg["aliases"].items() if t in names]))
+
+
+TICKERS = default_tickers()
+ALIASES = yaml.safe_load((ROOT / "configs" / "universe.yaml").read_text())["aliases"]
 ISSUER = ISSUER | {
     "META": r"Meta\b|Facebook|\bFB\b", "JPM": r"JPMorgan|JP Morgan|\bJPM\b", "BAC": r"Bank of America|BofA|\bBAC\b",
     "JNJ": r"Johnson & Johnson|J&J|\bJNJ\b", "T": r"AT&T|\bAT ?& ?T\b", "GE": r"General Electric|\bGE\b",

@@ -20,11 +20,12 @@ import pandas as pd
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+RAW = ROOT / "FNSPID_data"
 NEWS_FILES = {
-    "nasdaq": ROOT / "Stock_news" / "nasdaq_exteral_data.csv",
-    "external": ROOT / "Stock_news" / "All_external.csv",
+    "nasdaq": RAW / "Stock_news" / "nasdaq_exteral_data.csv",
+    "external": RAW / "Stock_news" / "All_external.csv",
 }
-PRICE_ZIP = ROOT / "Stock_price" / "full_history.zip"
+PRICE_ZIP = RAW / "Stock_price" / "full_history.zip"
 OUT = ROOT / "data" / "interim" / "fnspid"
 
 
