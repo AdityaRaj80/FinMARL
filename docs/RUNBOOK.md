@@ -176,3 +176,25 @@ The licensed data lives in `data/` (gitignored) and is never committed.
   missing `riskfree.parquet`. Ranking is unchanged, so the `eval` numbers still hold.
 - **Files:** `src/aegis/retrieval/{evidence,index,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`,
   `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — Rebuilt the missing risk-free series
+
+- **What / why:** `data/processed/riskfree.parquet` and its input `data/external/fred/DTB3.csv` were missing
+  from the local `data/` copy. That made `test_integration_real_data.py::test_backtest_weekly_pnl_equals_the_labels_of_the_held_stocks`
+  fail. The repo records no hash for the FRED file, so it was downloaded fresh. FRED's 3-month T-bill series is
+  public, and the download needs no key.
+- **Commands:** `python scripts/build_riskfree.py`. It downloads DTB3 for 2014-12-01 to the snapshot end, then
+  builds the parquet. The output was 2,973 sessions, 2015-01-02 to 2026-10-28.
+  - **DTB3.csv:** 49,242 bytes, SHA256 `502506594a849be79a32a0df3470af51a4707ef751ed3823cd545773fc92ccd3`.
+  - **Latest values:** 2026-10-27 4.05 and 2026-10-28 4.01.
+- **Verify:** the rebuilt series reproduces every risk-free-dependent figure in `reports/baselines/` to the
+  4 decimals reported, 13 of 13:
+  - cash: annual return 0.0114, and the 2019–2022 yearly returns 0.0211 / 0.0037 / 0.0005 / 0.0206;
+  - SPY: annual return 0.1315, Sharpe 0.6436 with interval −0.4234 to 1.7378, and the yearly returns.
+
+  The Sharpe ratio and its bootstrap interval use the daily rate on every session, so the series matches the one
+  the baselines were run with. `baseline_oos.parquet` is also missing locally, so the check used the four
+  validation folds' sessions, 2019-01-02 to 2022-12-30. The full suite now passes: 138 passed.
+- **Still missing locally:** `data/processed/baseline_oos.parquet`. It's an output of
+  `python scripts/run_baselines.py`, and no test needs it.
+- **Files:** `docs/RUNBOOK.md`. The data files are gitignored.
