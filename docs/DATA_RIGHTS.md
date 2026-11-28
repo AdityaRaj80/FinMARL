@@ -12,6 +12,12 @@ article text, downloaded prices, per-article features and downloaded weights sta
 | Yahoo prices downloaded with yfinance | [yfinance's data-use notice](https://ranaroussi.github.io/yfinance/), linked Yahoo terms | Research/educational use; Yahoo's API is described as personal-use only. The library's software licence does not license the price data. Keep the frozen snapshot private. | Obtain suitable data rights before commercial deployment or publishing raw prices. |
 | ProsusAI/finbert weights | [Model card](https://huggingface.co/ProsusAI/finbert), revision `0bc2ac10dda6929bcb1f77ccc43c7ec5c424f031` | Current card declares CC BY-NC-SA 4.0. Non-commercial research only, attribution to Prosus/MIH AI B.V. and Araci (2019). No fine-tuning here. Weights and embeddings stay local. | Commercial use needs separate permission or a suitable alternative; check share-alike obligations before distributing adaptations. |
 | SEC filing metadata | [SEC developer resources](https://www.sec.gov/about/developer-resources) | Cache filing acceptance metadata locally; follow SEC fair-access requirements and identify the client when fetching. | Do not infer publisher/news rights from SEC access. |
+| SEC 8-K Item 2.02 earnings releases (EX-99.1 text) | [SEC developer resources](https://www.sec.gov/about/developer-resources), [EDGAR fair access](https://www.sec.gov/os/accessing-edgar-data) | Fetched with an identifying `SEC_USER_AGENT` from the environment (never in code), at most 10 requests per second. The text is cached in `data/external/sec/` and `data/rag/aegis_filings.duckdb`, outside Git, and used only to check news figures. Issuers may hold copyright in their press releases. | Before redistributing release text, check issuer copyright; quote short spans with the EDGAR URL. |
+| BAAI/bge-base-en-v1.5 weights | [Model card](https://huggingface.co/BAAI/bge-base-en-v1.5), revision `a5beb1e3e68b9ab74eb54cfd186867f64f240e1a` | The card declares the MIT licence and permits commercial use. It's used frozen, for retrieval embeddings only. Weights and the article vectors (derived from licensed news) stay local. | None for the weights. The article vectors follow the news rights above. |
+
+**Retrieval allowlist.** RAG returns text only from sources listed here for this use: `alpaca` and
+`fnspid` (`ALLOWED_SOURCES` in `src/aegis/retrieval/search.py`, rule H10 in [RAG.md](RAG.md)). A new
+source becomes retrievable only after it gets a row here and is added there.
 
 ## Snapshot and model provenance
 
@@ -24,6 +30,9 @@ FinBERT is a pre-existing language model, not a model actually available through
 the 2016–2022 trading simulation. The dates of its training corpus are not fully
 audited here. Historical news experiments therefore measure retrospective research
 performance, not a deployable-at-the-time strategy. No 2023 market outcomes are used.
+The same caveat applies to the bge-base retrieval embeddings: the model was trained on web text
+that includes events after 2015. That's parametric knowledge, not retrieval leakage; retrieval
+itself is point-in-time.
 
 ## Citation
 

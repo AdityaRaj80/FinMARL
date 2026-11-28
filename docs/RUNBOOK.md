@@ -1,0 +1,228 @@
+# Runbook
+
+How to set up, rebuild and check each part of the project. **Every change gets a dated
+entry below**, newest last, recording what changed and why, the commands, how to verify
+it, and the files it touched. Paths are relative to the repo root. Everything runs on D:.
+
+## Machine setup (Windows, D: only)
+
+```powershell
+# caches and temp outside C:
+$env:PIP_CACHE_DIR = "D:\Projects\finmarl-cache\pip"
+$env:HF_HOME       = "D:\Projects\finmarl-cache\hf"
+$env:TMP = $env:TEMP = "D:\Projects\finmarl-cache\tmp"
+
+python -m venv .venv
+# cu126 build: this laptop's driver (576.28) supports CUDA <= 12.9, so cu130 wheels cannot see the GPU
+.\.venv\Scripts\python -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
+.\.venv\Scripts\python -m pip install -r requirements-news.txt -r requirements-rag.txt
+.\.venv\Scripts\python -m pytest -q
+```
+
+The licensed data lives in `data/` (gitignored) and is never committed.
+
+---
+
+## Change log
+
+### 2026-11-28 — Working copy on D:, branch `feat/rag`
+
+- **What / why:** cloned `AdityaRaj80/FinMARL` into `D:\Projects\gannd faad FinMarl` on top of
+  the local `data/` folder, created a project venv and moved the pip, Hugging Face and temp caches to D:.
+  RAG (status Step 4) is developed on `feat/rag`, so the parallel work on Steps 1–3 stays separate.
+  The pinned `torch==2.13.0` comes from the cu126 index. The cu128 index stops at 2.11, and the
+  cu130 build reports `cuda.is_available() == False` with driver 576.28 (CUDA 12.9).
+  Check with `python -c "import torch; print(torch.cuda.is_available())"`.
+- **Commands:** see Machine setup above. Then `git checkout -b feat/rag`.
+- **graphify:** `graphify claude install` (adds the `## graphify` section to `CLAUDE.md` and a
+  PreToolUse hook in `.claude/settings.json`), `.graphifyignore` excludes `data/`, `.venv/` and
+  `graphify-out/`, then a full `/graphify .` build into `graphify-out/`. After code changes run
+  `graphify update .`.
+- **Verify:** `python -m pytest -q` passes. `graphify-out/graph.json` exists.
+- **Files:** `docs/RUNBOOK.md`, `CLAUDE.md`, `.claude/settings.json`, `.graphifyignore`, `.gitignore`
+  (the graphify files and `CLAUDE.md` are local tooling and gitignored).
+
+### 2026-11-28 — Point-in-time RAG, gate R0 (status Step 4)
+
+- **What / why:** a new package `src/aegis/retrieval/`, written fresh. The earlier prototype in
+  `C:\Users\ASUS\Projects\gaand_fad_project` was used only as a reference. The design is in
+  [docs/RAG.md](RAG.md). Differences from that prototype, found while checking it:
+  - **Edit rule:** the repo's own rule (`news.eligible_headlines`) treats a snapshot edited after
+    its decision as later information. The prototype delayed only the body, and only for
+    `edited_after_1h`. Now the headline and the body both wait for the decision after `updated_utc`.
+    This affects 1,134 articles.
+  - **Frozen holdout:** `retrieve()` refuses cutoffs after 2022-12-31 unless `holdout=True`
+    (it reuses `aegis.data.check_dev_cutoff`).
+  - **Incomplete embeddings:** the prototype index had embedded only 450,560 of 983,056 chunks,
+    and almost none of the long body chunks. Vectors are now keyed by chunk text hash and imported,
+    and the rest are embedded, resumably.
+  - **New pieces:** a citation validator (`evidence.validate_citations`) and a hash-chained,
+    append-only evidence ledger (`evidence.Ledger`, `verify_ledger`).
+  - **Safer inputs:** tickers are checked against the universe, and all SQL values are bound.
+  - **Better company matching:** per-issuer aliases replace the "first word of the issuer name"
+    rule, which matched "General" and "Bank". A one-letter ticker (C) only counts as `NYSE: C` or `$C`.
+  - **SEC contact:** the contact comes from the `SEC_USER_AGENT` environment variable, never from code.
+  - **No reranker:** the prototype's bake-off showed no gain from it.
+- **Commands** (venv active, repo root):
+  ```powershell
+  python scripts/build_rag.py tables            # docs, chunks, postings -> data/rag/aegis_rag.duckdb
+  python scripts/build_rag.py import-vectors    # reuse bge-base vectors from data/rag/rag.duckdb
+  python scripts/build_rag.py embed             # embed the remaining texts on the GPU (resumable)
+  $env:SEC_USER_AGENT = "AEGIS research <contact email>"
+  python scripts/build_rag.py sec-fetch         # 8-K Item 2.02 releases -> data/external/sec/filings
+  python scripts/build_rag.py sec-index         # -> data/rag/aegis_filings.duckdb
+  python scripts/build_rag.py eval --limit 300  # 2016-2022 earnings events only
+  ```
+- **Verify:** `python -m pytest -q tests/test_retrieval.py`. These are the gate R0 tests: future
+  documents, point-in-time scoring, late edits, duplicate clusters, prompt injection, determinism,
+  conflicts, filing check, citations, ledger tampering, the holdout guard and input validation.
+- **Build results (2026-11-28):**
+  - `tables`: 265,556 docs, 983,056 chunks and 255,585 story clusters in 447 s. 1,134 articles are
+    delayed by a late edit, and 6 are flagged as instruction-like.
+  - `import-vectors`: 443,639 of 972,837 unique texts reused.
+  - `sec-fetch`: the 701 releases already in `data/` were kept and the missing 530 fetched, giving
+    1,231 releases for 25 tickers, 2015-01 to 2026-10. `sec-index` reads both timestamp styles in
+    the manifest.
+  - The filing check finds EPS in 86.4% of releases and revenue in 76.6%. Apple Q1 FY22: $2.10 is
+    verified and $2.55 contradicted.
+  - `embed --batch 32`: the remaining 488,238 texts in about 75 min (about 110 texts/s, under 1 GB
+    of GPU memory). All 972,837 unique chunk texts now have a vector.
+  - `eval --limit 300` (286 events with a silver label, `event` view, k = 8):
+
+    | Search | hit@8 | MRR | nDCG@8 |
+    |---|---|---|---|
+    | keyword (BM25) | 0.993 | 0.750 | 0.705 |
+    | hybrid (BM25 + bge-base, RRF) | 0.997 | 0.807 | 0.750 |
+
+    The prototype reported MRR 0.716 / 0.787 on its own sample; the labels are silver
+    (earnings-word headlines within 12 h of the 8-K), so read these as relative, not absolute.
+  - Tests: `tests/test_retrieval.py` 14 passed, including the real-index test. The full suite has
+    118 passed and 1 failed. The failure is `test_integration_real_data.py::test_backtest_weekly_pnl_equals_the_labels_of_the_held_stocks`:
+    `data/processed/riskfree.parquet` is missing from the local `data/` copy. It isn't caused by this
+    change (data pipeline, Steps 1–3).
+- **Fixed while checking on real data:**
+  - The EPS pattern missed "earnings per diluted share", so every real release was `unverifiable`.
+  - `embed --batch 128` filled the 4 GB GPU and ran at about 68 texts/s, so the default is now 32.
+- **Files:** `src/aegis/retrieval/{__init__,corpus,index,evidence,search,sec}.py`, `scripts/build_rag.py`,
+  `tests/test_retrieval.py`, `docs/RAG.md`, `requirements-rag.txt`.
+
+### 2026-11-28 — RAG review fixes: real-data conflicts, shared ledger and cache, result cache
+
+- **What / why:** a review on 40 real 2016–2022 earnings events (258 `event` results) found that
+  the gate R0 tests pass on synthetic data but conflict detection fails on real wire text:
+  - **Before:** 65 results carried a conflict flag and 37 were "contradicted" by the filing.
+    Nearly all were false. Causes:
+    - preview sentences ("is expected to report $1.46 per share on revenue of $130.96 billion");
+    - "Beats $0.85 Est." headlines;
+    - prior-year figures ("Up From $(5.26) YoY");
+    - tables of past quarters;
+    - "Q2" read as a revenue of 2;
+    - clause splitting at the decimal point of "$0.54", so "dividend" was not seen.
+  - **Fix (`evidence.numbers`):** a value is reported only when nothing around it says otherwise.
+    Everything else is tagged `_estimate`, `_prior` or `_other` (see [RAG.md](RAG.md) §6), and only
+    reported values take part in conflicts and filing checks.
+  - **Fix (`sec.figures`):** the filing check now asks whether the release states the news figure
+    anywhere, in prose or in tables stated in millions. EPS must match to the cent, ignoring sign;
+    revenue within 1%. It used to rely on the news-style parser, which missed
+    "EPS increased 29% to $2.11" and "Total revenues $ 6,577".
+  - **After (same 40 events):** 4 conflict flags, 1 contradicted, and 42 verified (was 35).
+    Filing coverage is 93.6% for EPS (was 86.4%) and 99.8% for revenue (was 76.6%).
+  - **Ledger:** two `Retriever`s on one ledger file forked the hash chain, because each kept its own
+    last hash. Each append now takes a cross-process lock (`ledger.jsonl.lock`) and chains onto
+    the last record on disk.
+  - **Cache:** the query-vector cache was a DuckDB file opened for writing, so a second process
+    could not open it. It's now SQLite in WAL mode (`data/rag/rag_cache.sqlite`). It also stores
+    whole results keyed by corpus version (index file, build time, model, vector count) and the
+    call, so a repeated call takes about 10 ms instead of 0.8–2.7 s. That's needed for the Step 6
+    replays. Ledger records carry `"cached": true/false`. The old `data/rag/query_cache.duckdb`
+    was deleted; it's rebuilt on demand.
+- **Commands:** none new. Rebuilding the index changes `built_at`, and adding vectors changes the
+  vector count, so stale cached results are never served. To clear the cache by hand, delete
+  `data/rag/rag_cache.sqlite*`.
+- **Verify:** `python -m pytest -q tests/test_retrieval.py` gives 31 passed. The new tests cover 15
+  real sentences, filing figures, and a ledger and cache shared by two Retrievers and a second
+  process. The full suite has 135 passed and 1 failed: the same missing `riskfree.parquet`.
+  Retrieval ranking is unchanged, so the `eval` numbers above still hold.
+- **Not changed:**
+  - A figure from a different quarter quoted as background still counts as reported
+    ("For the first quarter, Meta reported...").
+  - Body chunks can start mid-word because the overlap is cut by characters. Fixing that changes
+    chunk text, and every affected body chunk would need re-embedding.
+- **Files:** `src/aegis/retrieval/{evidence,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — RAG: confidence, filing check in retrieve(), data-rights filter, status docs
+
+- **What / why:** the review items from `PROJECT_STATUS.md` §3.7 that were missing or different.
+  - **Confidence (`evidence.confidence`):** the spec lists confidence among the evidence fields. It's a rule-based
+    score in [0, 1] built from source, filing status, cluster copies, conflicts and flags
+    (weights in `evidence.CONFIDENCE`, explained in [RAG.md](RAG.md) §6). On 40 real events, verified items average
+    0.79, unverifiable 0.49 and contradicted 0.20. It ranks items; it isn't a calibrated probability.
+  - **Filing check inside `retrieve()`:** callers no longer have to remember `sec.verify`. It runs whenever
+    `data/rag/aegis_filings.duckdb` exists; `Retriever(filings=None)` turns it off and items say `not_checked`.
+    The filings build time is part of the cache key. Ledger results are now `[chunk_id, score, filing status, confidence]`.
+  - **Data rights (H10):** candidates are limited to `ALLOWED_SOURCES = ("alpaca", "fnspid")` before scoring. Both
+    current sources are allowed, so results don't change. `docs/DATA_RIGHTS.md` has new rows for the SEC release
+    text and the bge-base weights (MIT, revision `a5beb1e3…`), plus the allowlist rule.
+  - **Status:** `docs/PROJECT_STATUS.md` updates:
+    - the status table: R0 passed on its tests;
+    - the architecture diagram: RAG marked built;
+    - §2.9: the two deviations, general embeddings and no reranker;
+    - §3.7: an "As built" note;
+    - Step 4: marked done.
+  - **Refactor:** `utc()` moved from `search.py` to `index.py`, so `search` can import `sec` without a cycle.
+- **Commands:** none new.
+- **Verify:** `python -m pytest -q tests/test_retrieval.py` gives 33 passed. The new tests cover data rights and
+  the filing check with confidence inside `retrieve()`. The full suite has 137 passed and 1 failed: the same
+  missing `riskfree.parquet`. Ranking is unchanged, so the `eval` numbers still hold.
+- **Files:** `src/aegis/retrieval/{evidence,index,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`,
+  `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — Rebuilt the missing risk-free series
+
+- **What / why:** `data/processed/riskfree.parquet` and its input `data/external/fred/DTB3.csv` were missing
+  from the local `data/` copy. That made `test_integration_real_data.py::test_backtest_weekly_pnl_equals_the_labels_of_the_held_stocks`
+  fail. The repo records no hash for the FRED file, so it was downloaded fresh. FRED's 3-month T-bill series is
+  public, and the download needs no key.
+- **Commands:** `python scripts/build_riskfree.py`. It downloads DTB3 for 2014-12-01 to the snapshot end, then
+  builds the parquet. The output was 2,973 sessions, 2015-01-02 to 2026-10-28.
+  - **DTB3.csv:** 49,242 bytes, SHA256 `502506594a849be79a32a0df3470af51a4707ef751ed3823cd545773fc92ccd3`.
+  - **Latest values:** 2026-10-27 4.05 and 2026-10-28 4.01.
+- **Verify:** the rebuilt series reproduces every risk-free-dependent figure in `reports/baselines/` to the
+  4 decimals reported, 13 of 13:
+  - cash: annual return 0.0114, and the 2019–2022 yearly returns 0.0211 / 0.0037 / 0.0005 / 0.0206;
+  - SPY: annual return 0.1315, Sharpe 0.6436 with interval −0.4234 to 1.7378, and the yearly returns.
+
+  The Sharpe ratio and its bootstrap interval use the daily rate on every session, so the series matches the one
+  the baselines were run with. `baseline_oos.parquet` is also missing locally, so the check used the four
+  validation folds' sessions, 2019-01-02 to 2022-12-30. The full suite now passes: 138 passed.
+- **Still missing locally:** `data/processed/baseline_oos.parquet`. It's an output of
+  `python scripts/run_baselines.py`, and no test needs it.
+- **Files:** `docs/RUNBOOK.md`. The data files are gitignored.
+
+### 2026-11-28 — Pre-push test of `feat/rag`; fixed a cache start-up race
+
+- **What / why:** a full check of the branch before pushing. It found one bug.
+  - **Bug:** when several processes created a new cache at the same moment, one crashed with
+    `sqlite3.OperationalError: database is locked`. SQLite's switch to WAL mode can fail at once, without waiting
+    for its timeout. `Retriever` now retries the cache setup for up to 10 s. A new test starts 4 processes together
+    on a fresh cache and ledger: all exit 0 and write one valid 12-record chain.
+- **Checks run:**
+  - **Clean clone:** a fresh `git clone --branch feat/rag`, with `data/` linked in, passes the full suite
+    (138 tests before this fix). So the committed files are complete and nothing depends on uncommitted local
+    files. Every package the RAG code imports is pinned in the requirements files.
+  - **End-to-end on the real index** (scratch script; it writes only to `D:\Projects\finmarl-cache\tmp\e2e`):
+    - **Point-in-time:** 80 calls across all four views and random 2016–2022 cutoffs, dense search on, returned
+      533 results. 0 were available after the cutoff, 0 used a filing from after the cutoff, and 0 came from a
+      source outside the allowlist.
+    - **Speed:** 1.5–2.5 s per cold call and about 0.02 s cached.
+    - **Determinism:** the same 12 calls in two separate processes, each with its own fresh cache, gave identical
+      ids, scores, confidence and filing status.
+    - **Concurrent writes:** 3 processes × 20 calls on one ledger and one cache gave 60 records and a valid chain.
+    - **Holdout:** a 2023 cutoff raises `DevelopmentOnlyError` unless `holdout=True`.
+    - **Citations:** all 8 spans cited verbatim are valid, and a forged EPS figure is rejected.
+    - **Prompt injection:** the one instruction-like article in 2016–2022 comes back flagged, with confidence 0.
+      The other 5 flagged articles are 2023–2024 AI news that mentions "system prompts".
+  - **`eval --limit 300`:** rerun with the final code. It's identical to the first run: hybrid MRR 0.807,
+    nDCG@8 0.750; keyword MRR 0.750, nDCG@8 0.705.
+- **Verify:** `python -m pytest -q` gives 139 passed. `tests/test_retrieval.py` alone gives 34 passed.
+- **Files:** `src/aegis/retrieval/search.py`, `tests/test_retrieval.py`, `docs/RUNBOOK.md`.

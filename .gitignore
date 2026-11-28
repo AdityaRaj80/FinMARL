@@ -22,3 +22,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.egg-info/
+
+# Local tooling (graphify graph, Claude Code hooks)
+graphify-out/
+.claude/
+CLAUDE.md
+.graphifyignore
