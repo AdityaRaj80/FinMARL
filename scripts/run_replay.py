@@ -53,10 +53,10 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def forecasts(panel, features):
+def forecasts(panel, features, folds=None):
     """Out-of-sample bag forecasts for every fold's validation year, plus a version hash per fold model."""
     frames, versions = [], {}
-    for fold in splits()["folds"]:
+    for fold in folds or splits()["folds"]:
         train, _ = fold_frames(panel, fold, "label_end_5")
         span = pd.to_datetime(fold["val"])
         test = panel[panel.date.between(span[0], span[1])][["date", "ticker"]].copy()

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AEGIS dashboard (replay)</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface-1: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+    --series-1: #2a78d6; --series-2: #eb6834; --warn-bg: #fff4d6; --warn-ink: #5c4400;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface-1: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+      --series-1: #3987e5; --series-2: #d95926; --warn-bg: #3a2f10; --warn-ink: #f3d98a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 16px 24px 8px; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  h2 { font-size: 15px; margin: 0 0 10px; }
+  .banner { display: inline-block; padding: 4px 10px; border-radius: 6px; background: var(--warn-bg); color: var(--warn-ink); font-weight: 600; }
+  .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 8px 24px 16px; }
+  label { display: grid; gap: 4px; color: var(--ink-2); font-size: 12px; }
+  select, input { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--axis); background: var(--surface-1); color: var(--ink); }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; padding: 0 24px 24px; }
+  section { background: var(--surface-1); border: 1px solid var(--ring); border-radius: 10px; padding: 16px; min-width: 0; }
+  .wide { grid-column: 1 / -1; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .tile { border: 1px solid var(--ring); border-radius: 8px; padding: 10px; }
+  .tile .k { color: var(--ink-2); font-size: 12px; }
+  .tile .v { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .note, .meta { color: var(--muted); font-size: 12px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--ink-2); font-weight: 600; font-size: 12px; }
+  .scroll { max-height: 320px; overflow: auto; }
+  a { color: var(--series-1); }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+  .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+  #tip { position: fixed; pointer-events: none; display: none; background: var(--surface-1); border: 1px solid var(--ring);
+         border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+  svg text { fill: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AEGIS</h1>
+  <span class="banner" id="banner">Replay: loading…</span>
+</header>
+
+<div class="filters">
+  <label>Stock <select id="ticker"></select></label>
+  <label>Decision date <input id="date" type="date" min="2019-01-02" max="2022-12-30" value="2022-06-30"></label>
+  <label>Compare with the fixed rule (2022)
+    <select id="policy">
+      <option value="mappo_3">MAPPO seed 3</option><option value="mappo_2">MAPPO seed 2</option>
+      <option value="mappo_4">MAPPO seed 4</option><option value="mappo_0">MAPPO seed 0</option>
+      <option value="mappo_1">MAPPO seed 1</option><option value="ppo_0">PPO seed 0</option>
+      <option value="ippo_0">IPPO seed 0</option><option value="heuristic">Heuristic bands</option>
+      <option value="bandit">Bandit</option>
+    </select>
+  </label>
+</div>
+
+<main>
+  <section>
+    <h2 id="fc-title">Forecast</h2>
+    <div class="tiles" id="tiles"></div>
+    <p class="note" id="fc-note"></p>
+  </section>
+
+  <section>
+    <h2>Sources, as the decision could see them</h2>
+    <div class="scroll"><table><thead><tr><th>Published (UTC)</th><th>Usable from</th><th>Headline</th></tr></thead>
+      <tbody id="news"></tbody></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Paper NAV, 2022: fixed rule against <span id="pol-name"></span></h2>
+    <div class="legend" id="legend"></div>
+    <div id="chart"></div>
+    <details><summary class="note">Table view</summary><div class="scroll"><table id="nav-table"></table></div></details>
+    <p class="note" id="nav-note">Each line shows an archived replay; both ledgers are hash-verified. MAPPO is not the default.</p>
+  </section>
+
+  <section class="wide">
+    <h2 id="trace-title">Agent trace</h2>
+    <div class="scroll"><table id="trace"></table></div>
+  </section>
+
+  <section>
+    <h2>Rungs on 2022 (Step 6)</h2>
+    <p class="note" id="rung-status"></p>
+    <table id="rungs"></table>
+  </section>
+
+  <section>
+    <h2>Defaults and model versions</h2>
+    <table id="versions"></table>
+  </section>
+</main>
+<div id="tip"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const get = async url => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
+const pct = (x, d = 2) => x == null ? "–" : (100 * x).toFixed(d) + "%";
+const num = (x, d = 3) => x == null ? "–" : Number(x).toFixed(d);
+function el(tag, text, attrs = {}) { const e = document.createElement(tag); if (text != null) e.textContent = text; Object.assign(e, attrs); return e; }
+function row(cells, th = false) { const tr = el("tr"); cells.forEach(c => tr.append(c instanceof Node ? (() => { const td = el(th ? "th" : "td"); td.append(c); return td; })() : el(th ? "th" : "td", c))); return tr; }
+function fill(table, head, rows) { table.replaceChildren(row(head, true), ...rows.map(r => row(r))); }
+
+async function init() {
+  const h = await get("/health");
+  $("banner").textContent = `Replay of history through ${h.data_through}: not live data. Live feeds: ${typeof h.live_feeds === "string" ? h.live_feeds : "see /health"}`;
+  const s = await get("/symbols");
+  for (const [t, v] of Object.entries(s.symbols).sort()) $("ticker").append(el("option", `${t}  ${v.issuer ?? ""}`, { value: t }));
+  $("ticker").value = "MSFT";
+  for (const id of ["ticker", "date"]) $(id).addEventListener("change", refreshStock);
+  $("policy").addEventListener("change", refreshPolicy);
+  $("date").addEventListener("change", refreshTrace);
+  await Promise.all([refreshStock(), refreshPolicy(), staticTables()]);
+}
+
+async function refreshStock() {
+  const t = $("ticker").value, d = $("date").value;
+  const f = await get(`/forecast?ticker=${t}&date=${d}`);
+  $("fc-title").textContent = `Forecast for ${t}, made 17:00 on ${f.session}`;
+  const tiles = [["5-day return, mean", pct(f.mean)], ["5-day return, sd", pct(f.sd)],
+                 ["90% interval", `${pct(f.interval90[0], 1)} to ${pct(f.interval90[1], 1)}`], ["Expected Sharpe (model)", num(f.expected_sharpe, 2)]];
+  $("tiles").replaceChildren(...tiles.map(([k, v]) => { const d = el("div", null, { className: "tile" }); d.append(el("div", k, { className: "k" }), el("div", v, { className: "v" })); return d; }));
+  $("fc-note").textContent = `${f.return_model} for the return and ${f.variance_model} for the variance, trained on data through ${f.trained_through}. The Sharpe tile is a model estimate used for ranking, not a realised result.`;
+  const n = await get(`/news?ticker=${t}&until=${d}&limit=25`);
+  $("news").replaceChildren(...n.items.map(i => row([i.published_utc.slice(0, 16), i.eligible_session,
+    el("a", i.headline, { href: i.url, target: "_blank", rel: "noopener noreferrer" })])));
+  if (!n.items.length) $("news").append(row(["–", "–", "No headlines usable by this date"]));
+}
+
+async function refreshPolicy() {
+  const p = $("policy").value;
+  $("pol-name").textContent = $("policy").selectedOptions[0].textContent;
+  const [a, b] = await Promise.all([get("/replay/fixed"), get(`/replay/${p}`)]);
+  $("nav-note").textContent = [a, b].some(r => r.validation?.status === "superseded_requires_recompute")
+    ? "Archived replay: corrected training and evaluation are pending. Hash verification confirms the stored ledger, not the validity of its results."
+    : "Each line replays one policy through the paper engine; both ledgers are hash-verified. MAPPO is not the default.";
+  drawNav([{ name: "Fixed rule", color: "var(--series-1)", pts: a.nav }, { name: $("policy").selectedOptions[0].textContent, color: "var(--series-2)", pts: b.nav }]);
+  await refreshTrace();
+}
+
+async function refreshTrace() {
+  const d = $("date").value, in2022 = d >= "2022-01-01";
+  const policy = in2022 ? $("policy").value : "step5";
+  const rep = await get(`/replay/${policy}`);
+  const ids = rep.decisions.filter(id => id.slice(1) <= d);
+  if (!ids.length) { $("trace-title").textContent = "Agent trace: no decision yet"; $("trace").replaceChildren(); return; }
+  const id = ids[ids.length - 1];
+  const t = await get(`/agent-traces/${id}?policy=${policy}`);
+  const dec = t.records.find(r => r.kind === "decision"), fills = t.records.filter(r => r.kind === "fill"), out = t.records.find(r => r.kind === "outcome");
+  $("trace-title").textContent = `Agent trace ${id} (${in2022 ? $("policy").selectedOptions[0].textContent : "Step 5 replay; Step 6 policies cover 2022 only"}), ledger verified: ${t.verified ? "yes" : "NO"}`;
+  const names = new Set([...Object.keys(dec.evidence || {}), ...Object.keys(dec.proposed || {}), ...fills.flatMap(f => Object.keys(f.weights || {}))]);
+  const w = fills.length ? fills[fills.length - 1].weights : {};
+  const rows = [...names].sort().map(n => [n, (dec.evidence?.[n] || []).length ? `${dec.evidence[n].length} items` : "–",
+    (dec.no_buy?.[n] || []).join("; ") || "–", w[n] != null ? pct(w[n], 1) : "0%"]);
+  rows.push(["All names", `${dec.checks ?? Object.keys(dec.evidence || {}).length} checks`, (dec.halt || []).join("; ") || "no halt",
+             out ? `outcome ${pct(out.return)} (excess ${pct(out.excess_return)})` : "outcome not matured"]);
+  fill($("trace"), ["Name", "Evidence checked", "Blocked from buying", "Weight after fill"], rows);
+}
+
+async function staticTables() {
+  const m = await get("/metrics");
+  const r = m.marl_2022 || {};
+  $("rung-status").textContent = m.marl_status || "";
+  fill($("rungs"), ["Rung", "Sharpe", "Excess / yr", "Total cost / yr", "Avg gross"],
+       Object.entries(r).map(([k, v]) => [k, num(v.sharpe, 2), pct(v.ann_excess, 1), pct(v.total_cost), pct(v.avg_gross, 0)]));
+  const dflt = m.defaults, gm = m.gate_M0, ga = m.gate_A0;
+  const v = await get("/model-versions");
+  fill($("versions"), ["Item", "Value"], [
+    ["Return model", dflt.return_model], ["Variance model", dflt.variance_model], ["Trading policy", dflt.policy],
+    ["Retraining", dflt.retraining],
+    ["Gate M0 (MARL)", gm?.validation?.status === "superseded_requires_recompute" ? "Corrected evaluation pending; MAPPO not promoted" : gm ? `rule ${gm.passed ? "passed" : "failed"}; MAPPO not promoted` : "–"],
+    ["Gate A0 (continual)", ga ? `rule ${ga.passed ? "passed" : "failed"}; yearly retraining kept` : "–"],
+    ["Forecast folds", Object.entries(v.forecast_folds || {}).map(([y, f]) => `${y}: ${f.version}`).join(", ")],
+    ["Volatility registry", v.volatility_registry ? `${v.volatility_registry.events.length} events, verified ${v.volatility_registry.verified ? "yes" : "NO"}` : "–"]]);
+}
+
+function drawNav(series) {
+  const W = $("chart").clientWidth || 800, H = 260, m = { l: 48, r: 110, t: 10, b: 24 };
+  const dates = series[0].pts.map(p => p.session);
+  const all = series.flatMap(s => s.pts.map(p => p.nav));
+  const lo = Math.min(...all), hi = Math.max(...all), pad = (hi - lo) * 0.08 || 0.01;
+  const x = i => m.l + i * (W - m.l - m.r) / Math.max(1, dates.length - 1);
+  const y = v => m.t + (hi + pad - v) * (H - m.t - m.b) / (hi - lo + 2 * pad);
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("width", "100%"); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Paper NAV over 2022 for the two policies");
+  const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; svg.append(e); return e; };
+  for (let k = 0; k <= 4; k++) { const v = lo - pad + k * (hi - lo + 2 * pad) / 4;
+    add("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 });
+    add("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end" }, v.toFixed(3)); }
+  [0, Math.floor(dates.length / 2), dates.length - 1].forEach(i => add("text", { x: x(i), y: H - 6, "text-anchor": "middle" }, dates[i]));
+  const byDate = series.map(s => Object.fromEntries(s.pts.map(p => [p.session, p.nav])));
+  series.forEach((s, k) => {
+    const pts = dates.map((d, i) => byDate[k][d] != null ? `${x(i)},${y(byDate[k][d])}` : null).filter(Boolean);
+    add("polyline", { points: pts.join(" "), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round" });
+    const last = byDate[k][dates[dates.length - 1]];
+    if (last != null) add("text", { x: W - m.r + 6, y: y(last) + 4 + (k ? 8 : -4), style: "fill: var(--ink-2)" }, `${s.name} ${last.toFixed(3)}`);
+  });
+  const cross = add("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+  const hit = add("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent" });
+  const tip = $("tip");
+  hit.addEventListener("mousemove", e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(dates.length - 1, Math.round((px - m.l) / ((W - m.l - m.r) / Math.max(1, dates.length - 1)))));
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", dates[i]), ...series.map((s, k) => el("div", `${s.name}: ${byDate[k][dates[i]]?.toFixed(4) ?? "–"}`)));
+    tip.style.display = "block"; tip.style.left = `${e.clientX + 12}px`; tip.style.top = `${e.clientY + 12}px`;
+  });
+  hit.addEventListener("mouseleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+  $("chart").replaceChildren(svg);
+  $("legend").replaceChildren(...series.map(s => { const sp = el("span"); sp.append(el("span", null, { className: "key", style: `background:${s.color}` }), s.name); return sp; }));
+  fill($("nav-table"), ["Session", ...series.map(s => s.name)], dates.map((d, i) => [d, ...series.map((s, k) => byDate[k][d]?.toFixed(4) ?? "–")]));
+}
+
+init().catch(e => { $("banner").textContent = `Could not load: ${e.message}`; });
+</script>
+</body>
+</html>

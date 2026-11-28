@@ -44,11 +44,12 @@ RETURN_MODELS = ["zero", "train_mean", "ridge_pooled", "ridge_stock", "lgbm_pool
 SKIP = {"date", "ticker", "har_d", "har_w", "har_m", "ewma_var"}
 
 
-def build_panel():
+def build_panel(until=None, holdout=False, external=False):
+    """holdout/external open the frozen test year and the external period, for their one-shot runs only."""
     cfg = universe()
     tickers = [t for names in cfg["universe"].values() for t in names]
     bench = cfg["benchmarks"]
-    px = load_prices()
+    px = load_prices(until, holdout, external)
     px = px[px.ticker.isin(tickers + bench)]
     panel = price_features(px, market=tuple(bench)).merge(
         make_labels(px[px.ticker.isin(tickers)], horizons=(5, 1)), on=["date", "ticker"])

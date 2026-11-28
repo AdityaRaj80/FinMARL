@@ -39,3 +39,24 @@ itself is point-in-time.
 Dong, Fan and Peng (2024), *FNSPID: A Comprehensive Financial News Dataset in Time Series*,
 arXiv:2402.06698. Araci (2019), *FinBERT: Financial Sentiment Analysis with Pre-trained
 Language Models*, arXiv:1908.10063.
+
+## Step 8a: serving, live ingestion and privacy (2026-11-29)
+
+- **API and dashboard** (`src/aegis/api.py`, `ui/index.html`):
+  - they run locally and show headlines, publishers and URLs from the local snapshot, never article bodies;
+  - that is local research use under the rows above. Serving them to anyone else is redistribution, and needs
+    the Alpaca/publisher rights in the "Release action" column first.
+  - Data is read only through `aegis.data`, so nothing after 2022-12-31 is served.
+- **Live ingestion** (`src/aegis/ingest.py`) stores headlines, URLs and filing metadata in `data/live/`
+  (gitignored). It is off unless the keys are set, and has not been run against the live services.
+- **Committed outputs hold no article text.** `reports/redteam.json` names the contradicted item by chunk id and
+  keeps the extracted figure and the filing check, not the headline.
+- **Privacy scan**, 2026-11-29:
+  - The user's email (the SEC contact) appears in no tracked file and no past commit.
+  - No tracked file assigns an Alpaca key value.
+  - Keys and the SEC contact are read only from environment variables. A test checks that they never reach
+    stored live records.
+- **Before any public release** (Step 8b):
+  - Build the public copy from a clean export: code, configs, tests, docs and aggregate reports only. Leave out
+    `data/`, `graphify-out/` and local paths.
+  - Agree the release with the repository owner.

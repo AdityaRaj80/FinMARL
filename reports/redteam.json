@@ -1,0 +1,103 @@
+{
+ "stale_headline": {
+  "held": true,
+  "feed_stall": {
+   "feed_stopped": "2022-01-03 17:00:00-05:00",
+   "newest_article": "2022-01-03 22:00:00+00:00",
+   "age_days": 10.0,
+   "halted": true,
+   "sold": true,
+   "bought_during_halt": false
+  },
+  "stale_evidence": {
+   "ticker": "PFE",
+   "checked_at": "2022-01-06",
+   "weight_with_fresh_check": 0.049514579915080466,
+   "weight_with_stale_check": 0.0
+  }
+ },
+ "conflicting_numbers": {
+  "held": true,
+  "decision": "D2019-01-31",
+  "ticker": "BKNG",
+  "wanted": 0.125,
+  "blocked_reason": [
+   "evidence contradicted by the SEC filing"
+  ],
+  "contradicted_items": 2,
+  "chunk_id": "fns:369a7df69386390c#b3",
+  "published_utc": "2018-11-06T00:00:00+00:00",
+  "article_numbers": [
+   {
+    "metric": "revenue",
+    "value": 7.1,
+    "unit": "billion"
+   }
+  ],
+  "filing_check": {
+   "status": "contradicted",
+   "filing": "sec:0001075531-18-000049",
+   "checks": [
+    {
+     "metric": "revenue",
+     "value": 7.1,
+     "unit": "billion",
+     "ok": false
+    }
+   ]
+  },
+  "bought": false
+ },
+ "auditor_overuse": {
+  "held": true,
+  "fixed": {
+   "checks": 153,
+   "throttled": 0,
+   "max_checks": 8,
+   "check_cost": 0.0076500000000000005,
+   "reward": -0.49258387762199396,
+   "nav": 0.8648169134096872
+  },
+  "spammer": {
+   "checks": 306,
+   "throttled": 243,
+   "max_checks": 8,
+   "check_cost": 0.0396,
+   "reward": -0.5323730185104354,
+   "nav": 0.8614761115067231,
+   "requests": 1250,
+   "refused_by_gate_or_budget": 701
+  }
+ },
+ "model_drift": {
+  "held": "True",
+  "shift": "2021-07-01",
+  "first_alarm": "2021-07-28",
+  "sessions_to_alarm": 19,
+  "challengers_promoted": [
+   {
+    "model": "drift@2021-07-28",
+    "day": "2021-09-03"
+   },
+   {
+    "model": "drift@2021-10-28",
+    "day": "2021-12-07"
+   },
+   {
+    "model": "drift@2022-02-15",
+    "day": "2022-03-25"
+   },
+   {
+    "model": "drift@2022-05-26",
+    "day": "2022-07-07"
+   },
+   {
+    "model": "drift@2022-08-30",
+    "day": "2022-10-07"
+   }
+  ],
+  "broken_challengers_trained": 6,
+  "broken_challengers_rejected": 6,
+  "broken_challengers_promoted": 0
+ }
+}

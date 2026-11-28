@@ -49,7 +49,7 @@ Windows Credential Manager.
 ### 2026-11-28 — Point-in-time RAG, gate R0 (status Step 4)
 
 - **What / why:** a new package `src/aegis/retrieval/`, written fresh. The earlier prototype in
-  `C:\Users\ASUS\Projects\gaand_fad_project` was used only as a reference. The design is in
+  the local reference copy on C: was used only as a reference. The design is in
   [docs/RAG.md](RAG.md). Differences from that prototype, found while checking it:
   - **Edit rule:** the repo's own rule (`news.eligible_headlines`) treats a snapshot edited after
     its decision as later information. The prototype delayed only the body, and only for
@@ -427,3 +427,227 @@ Windows Credential Manager.
   (the PR #3 branch), so its diff is Step 7 only: 10 files. It is ready for review and mergeable. Merge order:
   PR #2, then PR #3, then PR #4.
 - **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Step 8a: API, dashboard, live ingestion, red-team demos, release drafts
+
+- **Branch:** `sussiboisource/release`, from `sussiboisource/continual`.
+- **Scope:** this is the part of Step 8 that needs no 2023 data, no live keys and no public release. Those three
+  wait for the user's decisions (Step 8b).
+- **New dependencies:** `fastapi==0.165.0`, `uvicorn==0.55.0` and `httpx==0.29.0`, pinned in
+  `requirements-serve.txt`. They were installed into the D: venv with `PIP_CACHE_DIR` on D:.
+- **What:**
+  - **`src/aegis/api.py`:** read-only FastAPI. Run it with `uvicorn aegis.api:app --app-dir src` and open
+    http://127.0.0.1:8000/.
+    - **Endpoints:** `/health`, `/symbols`, `/news`, `/forecast`, `/signals`, `/agent-traces/{id}`,
+      `/replay/{policy}`, `/model-versions` and `/metrics`.
+    - **Labelling:** every response says `mode: replay` and `data_through: 2022-12-31`.
+    - **Input checks:** policy names are checked against a pattern (no path tricks), and tickers against the
+      universe.
+    - **NAV:** compounded from the outcome records, so policies share dates. It starts at the engine's NAV at
+      the first entry, because cash earns a day before it. It matches every fill NAV, after that session's
+      cost, to within 1e-6.
+  - **`ui/index.html`:** one static page, with no build step. Its two series colours passed the dataviz
+      validator in light and dark mode. All text goes through `textContent`, so headlines can't inject markup.
+    It was checked in the browser pane with no console errors.
+  - **`src/aegis/ingest.py` and `scripts/run_live.py`:** Alpaca news and SEC filings pollers, writing to
+    `data/live/`. They are off without `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and `SEC_USER_AGENT`.
+    **Not run against the live services.**
+  - **`scripts/redteam.py`:** four demos on real history, all held (`reports/redteam.json`):
+    - **Stale headline:** a 10-day feed stall halts buys while the sell goes through, and a check from 2
+      decisions back can't buy.
+    - **Conflicting numbers:** a real BKNG decision on 2019-01-31, blocked because two items were contradicted
+      by the filing.
+    - **Auditor overuse:** 1,250 requests; 306 granted, at most 8 a decision; 243 throttled; 701 refused by the
+      gate or the budget. The extra checks lowered the reward.
+    - **Model drift:** after a 3× variance shift from 2021-07-01, the alarm fired in 19 sessions. All 6 broken
+      challengers were refused.
+  - **Docs:** `docs/MODEL_CARD.md`, `docs/SCORECARD.md` and `docs/VIDEO_SCRIPT.md` are new; `docs/DATA_RIGHTS.md`
+    gained a Step 8a section.
+    - **Slip, fixed:** I first overwrote `DATA_RIGHTS.md` without reading it. It was restored from git and the
+      new section appended.
+    - Following the register, `reports/redteam.json` names the contradicted item by chunk id, not by headline.
+  - **`.claude/launch.json`:** a local preview config for the API. It is gitignored.
+- **Verify:**
+  - `python -m pytest -q` gives 287 passed. New tests: `tests/test_api.py` (19), `tests/test_ingest.py` (5) and
+    `tests/test_redteam.py` (4).
+  - The API and red-team tests skip in a clone without `data/`.
+- **Files:** `src/aegis/api.py`, `src/aegis/ingest.py`, `ui/index.html`, `scripts/redteam.py`,
+  `scripts/run_live.py`, `tests/test_api.py`, `tests/test_ingest.py`, `tests/test_redteam.py`,
+  `requirements-serve.txt`, `reports/redteam.json`, `docs/MODEL_CARD.md`, `docs/SCORECARD.md`,
+  `docs/VIDEO_SCRIPT.md`, `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Frozen 2023 test, run once (status Step 8b)
+
+- **Branch:** `sussiboisource/release`.
+- **Approval:** the user approved running the frozen test for the four defaults.
+- **Before any 2023 price, label or outcome was read** (commit `f50cb9a`):
+  - `reports/test2023/PROTOCOL.md` fixed the models, metrics and rules. Only counts of 2023 news rows and index
+    documents had been read, to confirm coverage.
+  - `aegis.data` loaders gained an explicit `holdout=True` flag that opens 2023 only. The external period stays
+    closed, and a test in `tests/test_data.py` checks it. The defaults are unchanged, so development code still
+    stops at 2022.
+  - `run_baselines.build_panel` and the `run_replay` helpers pass the flag through; their defaults are
+    unchanged.
+  - `scripts/run_test2023.py` refuses to run twice or on uncommitted code.
+  - **Dry run:** the script ran on 2022 (development) into the scratchpad. Its HAR QLIKE matched Step 7's 2022
+    figure, 0.4629.
+  - 288 tests passed.
+- **Run:** `python scripts/run_test2023.py`, once, in about 10 minutes. It wrote `reports/test2023/summary.json`
+  and the ledger `data/paper/test2023.jsonl` (gitignored, valid, sha256 `16af8964…bc840c`).
+- **Results:** see [test2023.md](../reports/test2023.md).
+  - **Returns:** R² −0.25%, IC 0.017 (t 0.62): no signal.
+  - **Variance:** HAR QLIKE 0.435, tying EWMA (0.440) and beating 21-day rolling (0.506). Coverage 92%.
+  - **Fixed rule:** Sharpe 2.45 at 38% average exposure, against 1.46 for equal weight. 6 buys were blocked by
+    contradicted evidence.
+- **Diagnostics after the run** (changing nothing):
+  - Rebuilding the run from the ledger matches its NAV to 5e-11.
+  - The Sharpe gap's 95% interval is −1.08 to 2.93: not significant over one year.
+  - The return is spread across many names (AMZN, NFLX, AAPL, INTC each about 3–4 points).
+  - The rule lost to equal weight in 2019–2022.
+- **Decision:** no default changes, as the protocol requires. The external period 2024–2026 is the next
+  one-shot check, pending the user.
+- **Files:** `src/aegis/data.py`, `scripts/run_baselines.py`, `scripts/run_replay.py`,
+  `scripts/run_test2023.py`, `tests/test_data.py`, `reports/test2023/PROTOCOL.md`,
+  `reports/test2023/summary.json`, `reports/test2023.md`, `docs/SCORECARD.md`, `docs/MODEL_CARD.md`,
+  `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Push `sussiboisource/release`, PR #5
+
+- **Push:** `sussiboisource/release` pushed to `origin` at the user's request.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/5, `sussiboisource/release` into `sussiboisource/continual`
+  (the PR #4 branch), so its diff is Step 8a plus the 2023 test only: 24 files. It is ready for review, not a
+  draft.
+- **Merge order:** PR #2, #3, #4, then #5.
+- **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — External period 2024 to 2026-10-28, run once; release README (status Step 8b)
+
+- **Branch:** `sussiboisource/release`.
+- **Approval:** the user asked for the external check and the README.
+- **Before any price, label or outcome from 2024 onward was read** (commit `750462f`):
+  - `reports/external/PROTOCOL.md` fixed the four defaults, the yearly refits at the start of 2024, 2025 and
+    2026, the metrics and the rules. Only per-year row counts were read, to confirm coverage.
+  - The pre-declared additions were the Sharpe-gap interval and the per-year results.
+  - `aegis.data` gained an explicit `external=True` flag. The forward shadow period stays closed, and
+    `tests/test_data.py` checks it. `run_baselines.build_panel` passes the flag through.
+  - `scripts/run_external.py` refuses to run twice or on uncommitted code. `run_test2023.py` was left as run.
+  - **Dry run:** the script ran on the used 2023 fold into the scratchpad and reproduced the 2023 test exactly.
+  - 289 tests passed.
+- **Run:** `python scripts/run_external.py`, once, in about 15 minutes. It wrote
+  `reports/external/summary.json` and the ledger `data/paper/external.jsonl` (gitignored, valid, sha256
+  `2a93e30b…cdc1bd4`).
+- **Results:** see [external.md](../reports/external.md).
+  - **Returns:** R² −1.55%, IC 0.003: no signal.
+  - **Variance:** HAR beats EWMA (QLIKE reduction 0.050, 95% interval 0.012 to 0.096) and 21-day rolling, with
+    91.5% coverage.
+  - **Fixed rule:** Sharpe 0.82 against 1.21 for equal weight. The gap is −0.39, with an interval of −1.27 to
+    0.34. 17 buys were blocked by contradicted evidence.
+  - **No default changes.** Historical data is now used up.
+  - **Corrected before commit:** my first draft said the rule trailed in "6 of 8 years". The check against
+    `reports/replay/by_year.csv` showed it trails in 5 of the 7 full years by return.
+- **README:** rewritten for release. It covers:
+  - what AEGIS is, and the results in one paragraph;
+  - the step-by-step gates;
+  - the bounding caveats, kept from the jury review;
+  - the pipeline;
+  - the quick start, with the API, dashboard, red-team and live feeds;
+  - the rebuild order, layout, rights and citation.
+
+  It notes there is no licence file yet.
+- **Files:** `src/aegis/data.py`, `scripts/run_baselines.py`, `scripts/run_external.py`, `tests/test_data.py`,
+  `reports/external/PROTOCOL.md`, `reports/external/summary.json`, `reports/external.md`, `README.md`,
+  `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Full check of the whole stack
+
+- **Ask:** the user asked for a full check of everything and a status. PR #5's title and description were also
+  updated, at the user's request, to cover the external check and the README.
+- **Fresh clone of `sussiboisource/release` (`4901ad4`)**, with `data/` linked in: 289 passed, 0 skipped.
+- **Every rerunnable pipeline rerun in the clone and compared with the committed outputs:**
+  - **`run_baselines.py`:** every committed CSV is unchanged, and `baseline_oos.parquet` is identical (25,200
+    rows).
+  - **`run_replay.py`:** written to a scratch ledger. All 1,213 records are identical; only the header's commit
+    id differs, by design, and with it the chain hashes and the file hash in `reports/replay/summary.json`.
+    Every figure is unchanged.
+  - **`run_marl.py --eval`:** all 38 ledgers reproduced byte for byte, and the reports and fixtures are
+    unchanged.
+  - **`run_continual.py`:** the registries reproduced byte for byte, and the reports are unchanged.
+  - **`redteam.py`:** all four held, and `reports/redteam.json` is unchanged.
+- **One-shot checks:**
+  - `run_test2023.py` and `run_external.py` both refuse to run again.
+  - Each protocol was committed before its results: 2023 `f50cb9a` then `baccfb6`; external `750462f` then
+    `4901ad4`. Each run came from its protocol commit.
+  - Both ledgers have valid chains and match the hashes in their summaries.
+- **Ledgers:** all 39 Step 5 and Step 6 ledgers and all 5 Step 7 registries verify.
+- **Privacy:**
+  - No file in any commit on any branch contains the user's email or an Alpaca key, and no `data/` file is
+    tracked.
+  - **Found:** the email *is* the git author and committer email on all 27 `sussiboisource` commits, because it
+    is the configured `user.email`. Those commits are pushed to the public `AdityaRaj80/FinMARL`, so it is
+    visible on GitHub. None is on `main`. Nothing was changed; the options went to the user.
+- **Docs:**
+  - 28 Markdown files had their relative links checked. The only broken link, in Aditya's original
+    PROJECT_STATUS text, points to a deliberately gitignored private review sheet.
+  - The stale D0 row in the status table was updated.
+- **PRs:** #2–#5 are open and stacked in order. #5 is mergeable; GitHub hadn't computed #2–#4 yet, but each
+  branch sits directly on its base.
+- **Slip in the check script, fixed:** the first baseline comparison failed on a POSIX path given to Windows
+  Python. It was redone with a Windows path.
+- **Files:** `docs/PROJECT_STATUS.md` (D0 row), `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Commits use the GitHub no-reply email from now on
+
+- **Why:** the full check found the user's personal email in the author and committer metadata of 27 pushed
+  commits on the public repo. It came from the global `user.email` in the global git config (on C:).
+- **Change:** this repository's own config (`.git/config`, on D:) now sets
+  `user.email = 199366413+sussiboisource@users.noreply.github.com`. That overrides the global setting for this
+  repo only.
+- **Not changed:**
+  - the global config on C:, which other repositories on this machine still use;
+  - the 27 commits already pushed. The user chose not to rewrite them.
+- **Optional, on GitHub:** under Settings → Emails, tick "Keep my email addresses private" and "Block command
+  line pushes that expose my email".
+- **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Security audit of everything pushed
+
+- **Scope:** all 33 commits on every remote branch, the PR titles, descriptions and comments (#2–#5), and the
+  tracked files on `sussiboisource/release`.
+- **Clean:**
+  - no tokens or keys: GitHub, Hugging Face, Alpaca, AWS, private keys, or password/secret/token assignments;
+  - no secret-named files ever committed, and no data or binary files tracked (parquet, duckdb, sqlite, model
+    weights, jsonl ledgers);
+  - `data/`, `graphify-out/`, `.claude/` and `CLAUDE.md` are untracked;
+  - no personal email in any file content (only code decorators and `@example.test` in tests), no phone
+    numbers, no IP addresses besides localhost;
+  - no article text: the one CSV with a `headline` column (`reports/data_tables/news_quality.csv`) holds
+    shares, and the red-team headline was never committed;
+  - the PR texts hold no personal data.
+- **Found and fixed in the current files:** two Windows paths naming the local account folder:
+  - runbook line 52, the reference copy on C:, which is pushed;
+  - the no-reply entry, which was unpushed.
+
+  Both now say "on C:" without the path. The line-52 path stays in the history of commit `d860021`; it shows
+  only the default account name.
+- **Known and left as the user chose:** the personal email in the author metadata of 27 pushed commits. New
+  commits use the no-reply address.
+- **Remaining low-sensitivity detail:** the runbook names `D:\Projects\finmarl-cache` folders. That shows folder
+  layout only.
+- **Files:** `docs/RUNBOOK.md`.
+
+
+## 2026-11-29 — PR review corrections and local CI
+
+Fixed the unchanged-target/empty-retrieval buy bypasses, invalid paper execution
+inputs/results, MARL outcome-boundary leakage and legacy-model provenance,
+continual-learning gaps, API dates and ingestion duplicates. The combined local
+suite passes 335 tests; 25 integration tests skip because their private RAG/model/
+ledger artifacts are absent. All 20 declared dependency pins were checked in an
+isolated environment, with tests split among parallel workers.
+
+Historical replay/strategy and MARL comparisons are marked superseded; M0 is
+pending and MAPPO is not promoted. Archived holdout/external trading results were
+not rerun. Corrected MARL evaluation requires training-protocol provenance; old
+model files alone are refused. See [PR fixes](../reports/pr_fixes.md) and its
+machine validation record for reproduction and scope. The frozen legacy universe
+is unchanged. No live feeds were contacted and no licensed inputs are committed.
