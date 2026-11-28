@@ -405,7 +405,8 @@ Windows Credential Manager.
   - Drift is within 0.002 of never retraining, and yearly is slightly worse than never retraining.
   - The sabotage run had 3 of its 6 shuffled-label challengers promoted and none rolled back: the 21-session
     shadow test is too weak.
-  - **Recommendation:** keep yearly retraining and don't adopt drift. This is pending the user's decision.
+  - **Decision (confirmed by the user):** keep yearly retraining and don't adopt drift. `gate.json` still
+    says `"default": "drift"`, which is what the declared rule outputs on its own; this decision overrides it.
 - **Verify:**
   - `python -m pytest -q` gives 259 passed. `tests/test_continual.py` alone gives 13.
   - A second `run_continual.py` run reproduced every registry and artifact byte for byte, and `gate.json` was

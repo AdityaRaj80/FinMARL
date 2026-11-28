@@ -10,8 +10,9 @@ be adopted yet, for two reasons:
   and 3 of its 6 challengers were promoted. None was rolled back. The shadow test decides on 21 sessions with
   no margin, so it catches grossly broken models (the tests show that) but not subtly worse ones.
 
-Recommendation, pending your decision: keep scheduled yearly retraining as the default. That is the rule's own
-fallback. Fix the promotion test before judging drift retraining again.
+Decision (confirmed by the user): keep scheduled yearly retraining as the default. That is the rule's own
+fallback. `gate.json` still says `"default": "drift"`, which is what the declared rule outputs on its own;
+this decision overrides it. Fix the promotion test before judging drift retraining again.
 
 Machine output: [`continual/gate.json`](continual/gate.json), [`continual/scores.csv`](continual/scores.csv),
 [`continual/events.csv`](continual/events.csv), [`continual/returns.csv`](continual/returns.csv).
