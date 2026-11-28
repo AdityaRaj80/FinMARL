@@ -273,3 +273,27 @@ The licensed data lives in `data/` (gitignored) and is never committed.
 - **Files:** `src/aegis/paper.py`, `src/aegis/backtest.py`, `src/aegis/retrieval/evidence.py`,
   `scripts/run_replay.py`, `tests/test_paper.py`, `reports/replay.md`, `reports/replay/`,
   `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — Steps 4 and 5 merged onto the latest main; branch `sussiboisource/rag-paper-trading`
+
+- **What / why:** you asked for a clean-clone check, then one branch with Step 4 and Step 5 merged in that order,
+  so the history shows them as two steps.
+- **Clean clone of `feat/paper-trading` (`cd302d2`):** a fresh clone with `data/` linked in passes the full
+  suite (177 passed). `run_replay.py` inside the clone gives the same ledger records as the main copy, apart from
+  the header, whose commit differs. The clone and the link were then removed, and `data/` is intact.
+- **Base:** `origin/main` at `d220037`. It holds 2 newer commits from the Steps 1–3 work: the jury fixes and
+  the liquidity audit.
+  - **Merge 1** (`9353ee7`): `feat/rag`. The one conflict was the "Where we are" paragraph in
+    `docs/PROJECT_STATUS.md`. It keeps main's text, including the jury verdict and the cohort caveat, plus the RAG
+    sentence. 187 passed.
+  - **Merge 2** (`45878e4`): `feat/paper-trading`, with no conflicts. 225 passed.
+- **Checks on the merged branch:**
+  - **Replay:** two runs gave byte-identical ledgers, sha256
+    `aa0d9977a6e5e86bd4dcf1304525d8d3fad01c1bad554bae3f55540cd6692a95`. Every figure is unchanged except the
+    Sharpe ratios: the replay's moved from 0.2970 to 0.2973, and equal weight's from 0.5928 to 0.5932. That comes
+    from main's fix that shifts the risk-free rate by a session in `annual_sharpe`.
+  - **Baselines:** `scripts/run_baselines.py` reproduces every committed CSV in `reports/baselines/`, so the
+    `no_buy` change alters none of main's numbers.
+  - **Docs:** `reports/replay.md` now notes the jury's universe caveat: the results depend on the legacy cohort.
+- **Files:** `docs/PROJECT_STATUS.md` (merge), `reports/replay.md`, `reports/replay/summary.json`,
+  `docs/RUNBOOK.md`.

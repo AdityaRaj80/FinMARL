@@ -5,6 +5,9 @@ news, then forecast, then evidence check, signal, hard limits and fail-safes, th
 decision ledger. Nothing from 2023 onward is read. **This replay tests the machinery. It doesn't promote a
 strategy:** the signal here loses to equal weight under the same limits.
 
+The universe caveat from the [jury review](jury_review.md) applies here too: the 25 names are a
+retrospectively selected legacy cohort, so these returns are conditional on that cohort.
+
 ## What runs
 
 | Part | As built |
@@ -39,8 +42,8 @@ strategy:** the signal here loses to equal weight under the same limits.
 - **Fail-safes:** 34 buys were blocked because the evidence was contradicted by the SEC filing. No halts fired:
   data, news and models were present on every decision day.
 - **Ledger:** 1,213 records (1 run, 202 decisions, 809 fills, 201 outcomes), and the chain is valid.
-- **Determinism:** two runs from commit `dfb009f`, each into its own file, produced byte-identical ledgers
-  (sha256 `951e3e06…a608984c6`) and identical summaries. The second run read retrieval results from the cache; RAG's own tests cover fresh
+- **Determinism:** two runs from commit `45878e4` (both merges, on top of main), each into its own file,
+  produced byte-identical ledgers (sha256 `aa0d9977…6cd6692a95`) and identical summaries. The second run read retrieval results from the cache; RAG's own tests cover fresh
   results across processes.
 
 The weekly top-8 rotation trades too much: 38× turnover a year costs 1.9% a year at 5 bps. A real strategy
