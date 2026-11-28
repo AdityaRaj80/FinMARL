@@ -1,0 +1,37 @@
+# AEGIS scorecard (draft, Step 8a)
+
+Every gate, its result, and what ships as the default. All figures are on development data, 2019–2022.
+**The frozen 2023 test and the 2024–2026 external period have not been run**, so nothing here is a final
+out-of-sample result.
+
+| Step | Gate | Question | Result | Default that ships |
+|---|---|---|---|---|
+| 1 | B0 | Do simple price models find a return signal? | No reliable signal: out-of-sample R² is negative for every return model. For volatility, pooled HAR and LightGBM tie (QLIKE gap −0.008, 95% interval −0.035 to 0.022). | LightGBM (returns), pooled HAR (variance) |
+| 2 | — | Does a deep forecaster help? | TFT compared and calibrated. Its 2022 90% coverage is 87.3% after rolling calibration, short of 90%. | Not promoted |
+| 3 | N0 | Does news help forecasts? | The primary late-fusion test failed. Count and event features match FinBERT's small gain. | No news model |
+| 4 | R0 | Is retrieval point-in-time and reliable? | Passed its 33 tests. Conflicts were checked on 40 real events. | Point-in-time RAG |
+| 5 | — | Can the system paper trade reproducibly? | Yes: two runs give byte-identical ledgers. The signal's Sharpe is 0.30, against 0.59 for equal weight, with 38× turnover a year costing 1.9% a year. 34 buys were blocked by SEC-contradicted evidence. | Fixed rule (machinery, not a strategy) |
+| 6 | M0 | Does MAPPO beat simple rules? | The declared rule passes, but only because MAPPO holds 12% gross. It fails against the fixed rule scaled to that exposure. | Fixed rule; MAPPO not promoted |
+| 7 | A0 | Does adapting beat scheduled retraining? | The declared rule passes (drift beats yearly), but drift is within 0.002 QLIKE of never retraining. The shadow test let 3 of 6 sabotaged challengers through. | Yearly retraining |
+| 8a | — | Do the safeguards hold under attack? | All four red-team demos held: stale headline, conflicting earnings numbers, auditor overuse and model drift ([redteam.json](../reports/redteam.json)). | — |
+| 8b | D0 | Working demo and sanitised public repo | Open: needs the 2023 test, a rights check and decisions on going public. | — |
+
+## Honest summary
+
+The engineering holds up:
+- point-in-time data and retrieval;
+- hard limits;
+- hash-chained ledgers that reproduce byte for byte;
+- safeguards that hold under attack.
+
+The finance results are negative or neutral:
+- prices alone give no reliable return signal;
+- news adds no demonstrated forecast value;
+- learned agents and adaptive retraining don't beat the simple defaults once exposure and never retraining
+  are accounted for.
+
+That is the result to report.
+
+Sources: [baselines](../reports/baselines.md), [forecasters](../reports/forecasters.md),
+[calibration](../reports/calibration.md), [news](../reports/news.md), [RAG](RAG.md),
+[replay](../reports/replay.md), [MARL](../reports/marl.md), [continual learning](../reports/continual.md), [data rights](DATA_RIGHTS.md).

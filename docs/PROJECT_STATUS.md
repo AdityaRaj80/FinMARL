@@ -12,7 +12,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 **Jury verdict (2026-11-28):** code and mathematical defects were identified and repaired, but the frozen stock universe is retrospectively selected. Sixty historical constituents with available prices were excluded through a current-member sector lookup, beyond the 111 missing-history names. All existing research results are conditional on that legacy cohort. A valid historical-sector source and a new experiment are still required for an unbiased-universe claim. [Full review](../reports/jury_review.md).
 
-**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md). Continual learning (Step 7) passes gate A0's declared rule, but drift-triggered retraining is barely better than never retraining and its shadow test can't refuse subtly bad challengers, so yearly retraining stays; see [continual.md](../reports/continual.md).
+**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md). Continual learning (Step 7) passes gate A0's declared rule, but drift-triggered retraining is barely better than never retraining and its shadow test can't refuse subtly bad challengers, so yearly retraining stays; see [continual.md](../reports/continual.md). Step 8a adds a local API and dashboard over the replay, offline-tested live ingestion and four red-team demos that all held ([SCORECARD.md](SCORECARD.md)); the 2023 test and any public release are still to be decided.
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -35,7 +35,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
 | MARL value | M0 | **Passes the declared rule, not promoted**: MAPPO's lower cost comes from holding less; it fails against the fixed rule scaled to its exposure | [marl.md](../reports/marl.md) |
 | Continual learning | A0 | **Passes the declared rule, not adopted**: drift retraining beats yearly but not never-retraining, and its promotion test let 3 of 6 sabotaged challengers through | [continual.md](../reports/continual.md) |
-| Public release | D0 | Not started | — |
+| Public release | D0 | **Step 8a done** (API, dashboard, offline-tested live ingestion, four red-team demos held, drafts); 2023 test, live run and public release await decisions | [SCORECARD.md](SCORECARD.md) |
 
 ---
 
@@ -538,6 +538,17 @@ report](../reports/continual.md).
 | API | `/health`, `/symbols`, `/news`, `/forecast`, `/signals`, `/agent-traces/{id}`, `/replay/{id}`, `/model-versions`, `/metrics` |
 | Fallback | A clearly labelled replay if live data is down. Mock data is never shown as current |
 
+**As built (Step 8a):**
+- `src/aegis/api.py` is a read-only FastAPI app with every endpoint above. Every response is stamped
+  `mode: replay`, and data is read only through `aegis.data`, so nothing after 2022-12-31 is served.
+- Instead of Postgres/pgvector, it reads the parquet files, hash-verified ledgers and registry directly, and the
+  existing DuckDB RAG index handles search. Postgres is skipped until a measured need appears.
+- `ui/index.html` is one static page served at `/`, covering:
+  - the forecast tiles and the sources, with the time each became usable;
+  - the agent trace, the fixed-vs-policy NAV, the rungs and the versions.
+- `src/aegis/ingest.py` polls Alpaca news and SEC filings into `data/live/`. It is off without keys and tested
+  offline only.
+
 ### 3.12 Target code layout
 
 ```text
@@ -654,13 +665,21 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 
 **Done when:** adaptation is shown to help, or a frozen model with scheduled retraining is kept.
 
-### Step 8: Product and release (gate D0)
+### Step 8: Product and release (gate D0): 8a done, 8b open
 
-1. Build the API, the dashboard and live ingestion.
-2. Build the four red-team demos: stale headline, conflicting earnings numbers, an agent overusing the auditor, and model drift.
+1. Done (8a): build the API, the dashboard and live ingestion (`src/aegis/api.py`, `ui/index.html`,
+   `src/aegis/ingest.py`). Live ingestion is tested offline only.
+2. Done (8a): build the four red-team demos (`scripts/redteam.py`, `tests/test_redteam.py`,
+   [redteam.json](../reports/redteam.json)). All four held on real 2019–2022 history.
 3. Run the frozen test once for each finished model, then the external period.
-4. Write the model card, scorecard and a 90-second video; expand the existing research README for release.
-5. Run a rights and privacy check.
+4. Drafted (8a): the model card ([MODEL_CARD.md](MODEL_CARD.md)), the scorecard ([SCORECARD.md](SCORECARD.md))
+   and the video script ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md)). Recording the video and the release README are
+   open.
+5. Partly done (8a): a privacy scan and the serving and ingestion rows in [DATA_RIGHTS.md](DATA_RIGHTS.md).
+   The release decisions are open.
+
+Step 3 (the frozen 2023 test, then the external period) has not been run. It is one-shot and needs your
+go-ahead, as do running the live feeds and anything public.
 
 **Done when:** a working demo and a sanitised public repository exist, with honest results. The public repository contains code and aggregate metrics only.
 

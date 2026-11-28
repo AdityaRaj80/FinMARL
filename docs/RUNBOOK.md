@@ -427,3 +427,51 @@ Windows Credential Manager.
   (the PR #3 branch), so its diff is Step 7 only: 10 files. It is ready for review and mergeable. Merge order:
   PR #2, then PR #3, then PR #4.
 - **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Step 8a: API, dashboard, live ingestion, red-team demos, release drafts
+
+- **Branch:** `sussiboisource/release`, from `sussiboisource/continual`.
+- **Scope:** this is the part of Step 8 that needs no 2023 data, no live keys and no public release. Those three
+  wait for the user's decisions (Step 8b).
+- **New dependencies:** `fastapi==0.165.0`, `uvicorn==0.55.0` and `httpx==0.29.0`, pinned in
+  `requirements-serve.txt`. They were installed into the D: venv with `PIP_CACHE_DIR` on D:.
+- **What:**
+  - **`src/aegis/api.py`:** read-only FastAPI. Run it with `uvicorn aegis.api:app --app-dir src` and open
+    http://127.0.0.1:8000/.
+    - **Endpoints:** `/health`, `/symbols`, `/news`, `/forecast`, `/signals`, `/agent-traces/{id}`,
+      `/replay/{policy}`, `/model-versions` and `/metrics`.
+    - **Labelling:** every response says `mode: replay` and `data_through: 2022-12-31`.
+    - **Input checks:** policy names are checked against a pattern (no path tricks), and tickers against the
+      universe.
+    - **NAV:** compounded from the outcome records, so policies share dates. It starts at the engine's NAV at
+      the first entry, because cash earns a day before it. It matches every fill NAV, after that session's
+      cost, to within 1e-6.
+  - **`ui/index.html`:** one static page, with no build step. Its two series colours passed the dataviz
+      validator in light and dark mode. All text goes through `textContent`, so headlines can't inject markup.
+    It was checked in the browser pane with no console errors.
+  - **`src/aegis/ingest.py` and `scripts/run_live.py`:** Alpaca news and SEC filings pollers, writing to
+    `data/live/`. They are off without `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and `SEC_USER_AGENT`.
+    **Not run against the live services.**
+  - **`scripts/redteam.py`:** four demos on real history, all held (`reports/redteam.json`):
+    - **Stale headline:** a 10-day feed stall halts buys while the sell goes through, and a check from 2
+      decisions back can't buy.
+    - **Conflicting numbers:** a real BKNG decision on 2019-01-31, blocked because two items were contradicted
+      by the filing.
+    - **Auditor overuse:** 1,250 requests; 306 granted, at most 8 a decision; 243 throttled; 701 refused by the
+      gate or the budget. The extra checks lowered the reward.
+    - **Model drift:** after a 3× variance shift from 2021-07-01, the alarm fired in 19 sessions. All 6 broken
+      challengers were refused.
+  - **Docs:** `docs/MODEL_CARD.md`, `docs/SCORECARD.md` and `docs/VIDEO_SCRIPT.md` are new; `docs/DATA_RIGHTS.md`
+    gained a Step 8a section.
+    - **Slip, fixed:** I first overwrote `DATA_RIGHTS.md` without reading it. It was restored from git and the
+      new section appended.
+    - Following the register, `reports/redteam.json` names the contradicted item by chunk id, not by headline.
+  - **`.claude/launch.json`:** a local preview config for the API. It is gitignored.
+- **Verify:**
+  - `python -m pytest -q` gives 287 passed. New tests: `tests/test_api.py` (19), `tests/test_ingest.py` (5) and
+    `tests/test_redteam.py` (4).
+  - The API and red-team tests skip in a clone without `data/`.
+- **Files:** `src/aegis/api.py`, `src/aegis/ingest.py`, `ui/index.html`, `scripts/redteam.py`,
+  `scripts/run_live.py`, `tests/test_api.py`, `tests/test_ingest.py`, `tests/test_redteam.py`,
+  `requirements-serve.txt`, `reports/redteam.json`, `docs/MODEL_CARD.md`, `docs/SCORECARD.md`,
+  `docs/VIDEO_SCRIPT.md`, `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.

@@ -1,0 +1,47 @@
+# Model card: AEGIS defaults (draft, Step 8a)
+
+## What ships
+
+| Component | Model | Inputs | Output | Training |
+|---|---|---|---|---|
+| Return forecast | LightGBM regressor, pooled across 25 stocks (B0 settings, untuned) | Price features at the 17:00 New York decision | Mean 5-session log return, next open to open | Expanding window from 2016, retrained yearly on labels matured before the year starts |
+| Variance forecast | Log-HAR(1, 5, 22), pooled | Daily, weekly and monthly realised variance | 5-session realised variance | Same schedule |
+| Decision rule | Fixed: the 8 best positive lower bounds at 12.5% each, every 5 sessions | Both forecasts, the risk-free rate and costs | Target weights | Not learned |
+| Evidence check | Point-in-time RAG with SEC filing verification | News and filings available at the cutoff | Valid, contradicted or unverifiable | Not learned |
+
+Hard limits wrap everything and are never learned:
+- 15% per name and 40% per sector;
+- 100% gross;
+- turnover of at most 20% per session;
+- a cost floor of 5 bps a side.
+
+## Intended use
+
+Research and paper trading on a fixed 25-stock US universe. It is not investment advice, and not for trading
+real money. MARL can never promote a model.
+
+## Evaluation
+
+All results are on development folds, 2019–2022 ([scorecard](SCORECARD.md)). The frozen 2023 test and the
+2024–2026 external period have not been run.
+
+- **Returns:** R² against zero is negative, and the mean daily IC is small (0.007 to 0.033 depending on the
+  retraining schedule). Treat the mean forecast as noise plus a weak ranking signal.
+- **Variance:** QLIKE 0.51 on 5-day realised variance. 90% interval coverage is about 90% on 2019–2022, and
+  lowest in 2020 (87%).
+
+## Known limits
+
+- **Universe selection bias:** 111 index members lack history, and 60 more were excluded by the current-sector
+  lookup. Results depend on this legacy cohort.
+- **Single price vendor:** prices come from Yahoo, with no independent check.
+- **News coverage:** 8 stocks have sparse news, handled with missing-data flags.
+- **Regime sensitivity:** the 2020 crash dominates the differences between schedules.
+- **Confidence scores** from retrieval are rule-based, not calibrated probabilities.
+
+## Versions
+
+Every decision records its model version in the hash-chained ledger. The API's `/model-versions` lists:
+- the forecast folds;
+- the Step 6 policy versions;
+- the Step 7 volatility registry.
