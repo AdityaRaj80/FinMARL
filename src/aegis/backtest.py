@@ -32,17 +32,19 @@ def apply_limits(weights, sector, max_name=0.15, max_sector=0.40):
     return w * scale.fillna(1.0)
 
 
-def simulate(targets, opens, rf_period, cost_bps=5.0, max_turnover=None, fund_first_trade=False):
+def simulate(targets, opens, rf_period, cost_bps=5.0, max_turnover=None, fund_first_trade=False, no_buy=None):
     """targets: weights decided at each close; a NaN row means no new decision. opens: adjusted opens, same index.
 
     A trade cut short by max_turnover continues on later sessions until it reaches its target or a new
     decision replaces it. fund_first_trade exempts the initial funding trade from the cap, so strategies
-    start invested on the same day.
+    start invested on the same day. no_buy: booleans known at each close; a True name may only be sold at
+    the next open, and the pending target for it drops to what is held, so a later session doesn't buy it.
     """
     tickers = list(opens.columns)
     px = opens.to_numpy(float)
     t = targets.reindex(index=opens.index, columns=tickers).to_numpy(float)
     rf = rf_period.reindex(opens.index).to_numpy(float)
+    nb = None if no_buy is None else no_buy.reindex(index=opens.index, columns=tickers).fillna(False).to_numpy(bool)
     n, k = px.shape
     held = np.zeros((n, k))
     nav, turnover, costs = np.ones(n), np.zeros(n), np.zeros(n)
@@ -55,6 +57,8 @@ def simulate(targets, opens, rf_period, cost_bps=5.0, max_turnover=None, fund_fi
         nav[i + 1] = nav[i] * value
         if not np.isnan(t[i]).any():
             goal = t[i]
+        if goal is not None and nb is not None and nb[i].any():
+            goal = np.where(nb[i], np.minimum(goal, w), goal)
         if goal is not None:
             delta = goal - w
             traded = np.abs(delta).sum()
