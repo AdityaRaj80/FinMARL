@@ -21,6 +21,10 @@ python -m venv .venv
 
 The licensed data lives in `data/` (gitignored) and is never committed.
 
+GitHub CLI: the portable v2.106.0 build lives at `D:\Projectsinmarl-cache	ools\ghin\gh.exe`. It isn't on
+PATH. Set `$env:GH_CONFIG_DIR = "D:\Projectsinmarl-cache\gh-config"` before using it. The login token is kept in
+Windows Credential Manager.
+
 ---
 
 ## Change log
@@ -297,3 +301,15 @@ The licensed data lives in `data/` (gitignored) and is never committed.
   - **Docs:** `reports/replay.md` now notes the jury's universe caveat: the results depend on the legacy cohort.
 - **Files:** `docs/PROJECT_STATUS.md` (merge), `reports/replay.md`, `reports/replay/summary.json`,
   `docs/RUNBOOK.md`.
+
+### 2026-11-28 — GitHub CLI on D:, PR for Steps 4 and 5
+
+- **What / why:** `gh` wasn't installed, and the user asked for it so a PR could be opened.
+  - Installed the official portable zip `gh_2.106.0_windows_amd64.zip` from github.com/cli/cli. Its sha256 matches
+    the release's `gh_2.106.0_checksums.txt`.
+  - It is unpacked to `D:\Projectsinmarl-cache	ools\gh`, with its settings in
+    `D:\Projectsinmarl-cache\gh-config`. The MSI installer was skipped because it installs to C:.
+  - The user signed in with `gh auth login --web`.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/2, `sussiboisource/rag-paper-trading` into `main`. It is
+  ready for review, not a draft, and GitHub reports it mergeable. The repo has no CI checks.
+- **Files:** `docs/RUNBOOK.md`.
