@@ -510,3 +510,12 @@ Windows Credential Manager.
   `scripts/run_test2023.py`, `tests/test_data.py`, `reports/test2023/PROTOCOL.md`,
   `reports/test2023/summary.json`, `reports/test2023.md`, `docs/SCORECARD.md`, `docs/MODEL_CARD.md`,
   `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Push `sussiboisource/release`, PR #5
+
+- **Push:** `sussiboisource/release` pushed to `origin` at the user's request.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/5, `sussiboisource/release` into `sussiboisource/continual`
+  (the PR #4 branch), so its diff is Step 8a plus the 2023 test only: 24 files. It is ready for review, not a
+  draft.
+- **Merge order:** PR #2, #3, #4, then #5.
+- **Files:** `docs/RUNBOOK.md`.
