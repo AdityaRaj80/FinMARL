@@ -53,10 +53,10 @@ def git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def forecasts(panel, features):
+def forecasts(panel, features, folds=None):
     """Out-of-sample bag forecasts for every fold's validation year, plus a version hash per fold model."""
     frames, versions = [], {}
-    for fold in splits()["folds"]:
+    for fold in folds or splits()["folds"]:
         train, _ = fold_frames(panel, fold, "label_end_5")
         span = pd.to_datetime(fold["val"])
         test = panel[panel.date.between(span[0], span[1])][["date", "ticker"]].copy()
@@ -72,12 +72,12 @@ def forecasts(panel, features):
     return pd.concat(frames, ignore_index=True), versions
 
 
-def evidence_check(rag, ticker, session, issuer):
+def evidence_check(rag, ticker, session, issuer, holdout=False):
     """Point-in-time company evidence at the decision. Invalid: retrieval failed, injected text, or contradicted."""
     cutoff = pd.Timestamp(f"{session.date()} 17:00", tz="America/New_York")
     try:
         items = rag.retrieve(ticker, cutoff, "company", f"{issuer} outlook guidance risks", agent="replay",
-                             reason="pre-trade evidence check")
+                             reason="pre-trade evidence check", holdout=holdout)
     except Exception as e:  # noqa: BLE001 - any failure is a fail-safe, logged with its type
         return [], [f"evidence retrieval failed: {type(e).__name__}"]
     bad = []
@@ -88,7 +88,7 @@ def evidence_check(rag, ticker, session, issuer):
     return [[i["chunk_id"], i["verification"]["status"], i["confidence"]] for i in items], bad
 
 
-def decide(fc, sessions, tickers, rf, rag, issuers, versions):
+def decide(fc, sessions, tickers, rf, rag, issuers, versions, holdout=False):
     decisions, prev = [], pd.Series(0.0, index=tickers)
     for s in sessions[::EVERY]:
         day = fc[fc.date == s].set_index("ticker").reindex(tickers)
@@ -109,7 +109,7 @@ def decide(fc, sessions, tickers, rf, rag, issuers, versions):
         target[best.index] = 1 / TOP_K
         evidence = {}
         for t in [t for t in tickers if target[t] > prev[t]]:  # names this decision would buy
-            evidence[t], bad = evidence_check(rag, t, s, issuers[t])
+            evidence[t], bad = evidence_check(rag, t, s, issuers[t], holdout)
             if bad:
                 no_buy.setdefault(t, []).extend(bad)
         fold = int(day.fold.dropna().iloc[0]) if day.fold.notna().any() else None

@@ -25,30 +25,37 @@ def dev_end():
     return pd.Timestamp(splits()["periods"]["val"][1])
 
 
-def check_dev_cutoff(until):
+def test_end():
+    return pd.Timestamp(splits()["periods"]["test"][1])
+
+
+def check_dev_cutoff(until, holdout=False):
+    """holdout=True opens the frozen test year (run once per finished model); the external period stays shut."""
     cut = pd.Timestamp(until)
     if pd.isna(cut):
         raise DevelopmentOnlyError("A missing cutoff cannot protect the frozen periods")
-    if cut > dev_end():
-        raise DevelopmentOnlyError(f"{until} is after the end of validation ({dev_end().date()})")
+    limit = test_end() if holdout else dev_end()
+    if cut > limit:
+        what = "the end of the frozen test year" if holdout else "the end of validation"
+        raise DevelopmentOnlyError(f"{until} is after {what} ({limit.date()})")
 
 
-def load_prices(until=None):
+def load_prices(until=None, holdout=False):
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until)
+    check_dev_cutoff(until, holdout)
     return pd.read_parquet(PROCESSED / "prices.parquet", filters=[("date", "<=", until)])
 
 
-def load_riskfree(until=None):
+def load_riskfree(until=None, holdout=False):
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until)
+    check_dev_cutoff(until, holdout)
     return pd.read_parquet(PROCESSED / "riskfree.parquet").loc[:until]
 
 
-def load_news(until=None, columns=None):
+def load_news(until=None, columns=None, holdout=False):
     """Local canonical news table, limited by first usable session, not publication date."""
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until)
+    check_dev_cutoff(until, holdout)
     return pd.read_parquet(PROCESSED / "news.parquet", columns=columns,
                            filters=[("eligible_session", "<=", until)])
 
