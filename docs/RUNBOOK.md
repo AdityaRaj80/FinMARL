@@ -377,3 +377,38 @@ Windows Credential Manager.
   review, not a draft, and GitHub reports it mergeable. Merge PR #2 first; GitHub then retargets PR #3 onto
   `main` if the PR #2 branch is deleted on merge.
 - **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Continual learning, gate A0 (status Step 7)
+
+- **Branch:** `sussiboisource/continual`, from `sussiboisource/marl` (stacked, so the status docs don't
+  conflict). It doesn't use the MARL code.
+- **What / why:** Step 7 asks for label maturity, drift checks, a model registry, challenger training, a
+  comparison of frozen, monthly and drift-triggered retraining, and a rollback test. Done when adaptation is
+  shown to help, or a frozen model with scheduled retraining is kept.
+  - **`src/aegis/continual.py` (new):**
+    - `matured()`: label maturity, the same strict rule as `fold_frames`.
+    - `Registry`: hash-chained, write-once (reuses `retrieval.evidence.Ledger`). The champion is the last
+      promote or rollback record. Artifacts are stored by content hash. A rejected model can't be promoted, and
+      tampering raises `TamperError`.
+    - `Cusum`: the drift alarm.
+    - `VolModel`: a pooled log-HAR stored as JSON.
+    - `lifecycle()`: scheduled, or drift with a shadow test and automatic rollback.
+    - The CUSUM uses every 5th matured day, because consecutive 5-day errors overlap. This was decided before
+      the real-data run, after the synthetic tests showed the overlap issue.
+  - **`scripts/run_continual.py` (new):** the frozen, yearly, monthly and drift policies plus a sabotage run on
+    2019–2022, and the LightGBM return model on the scheduled dates (reported only).
+    - It writes `data/continual/run/` (gitignored) and `reports/continual/`.
+    - A rerun must reproduce the registries byte for byte.
+    - It takes about 1 min.
+- **Results:** see [continual.md](../reports/continual.md).
+  - The declared A0 rule passes: drift beats yearly, QLIKE reduction 0.0119, interval 0.0015 to 0.0268.
+  - Drift is within 0.002 of never retraining, and yearly is slightly worse than never retraining.
+  - The sabotage run had 3 of its 6 shuffled-label challengers promoted and none rolled back: the 21-session
+    shadow test is too weak.
+  - **Recommendation:** keep yearly retraining and don't adopt drift. This is pending the user's decision.
+- **Verify:**
+  - `python -m pytest -q` gives 259 passed. `tests/test_continual.py` alone gives 13.
+  - A second `run_continual.py` run reproduced every registry and artifact byte for byte, and `gate.json` was
+    identical.
+- **Files:** `src/aegis/continual.py`, `scripts/run_continual.py`, `tests/test_continual.py`,
+  `reports/continual.md`, `reports/continual/`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.

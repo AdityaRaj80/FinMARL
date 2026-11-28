@@ -1,0 +1,51 @@
+{
+ "gate": "A0",
+ "passed": true,
+ "default": "drift",
+ "model": "pooled log-HAR, 5-day realised variance",
+ "period": [
+  "2019-01-01",
+  "2022-12-31"
+ ],
+ "rule": "quality is the daily mean QLIKE of the 5-day variance forecast over\n2019-2022 decisions whose label ends by 2022-12-31. An adaptive policy (monthly or drift) helps if the 95%\ncircular block-bootstrap interval (block 21 sessions, 2,000 draws) of the daily QLIKE reduction against\nyearly retraining is above zero, and its 90%-interval coverage is no further from 90% than yearly's plus one\npoint. A0 passes if either helps; the one with the larger reduction becomes the default. Otherwise the model\nretrained on schedule (yearly) stays.",
+ "comparisons": {
+  "monthly_vs_yearly": {
+   "reduction": 0.006227577067522173,
+   "lo": -0.0016469902851036185,
+   "hi": 0.015544339462266547,
+   "days": 1002,
+   "coverage_miss": 0.00858283433133733,
+   "yearly_coverage_miss": 0.005109780439121803,
+   "helps": false
+  },
+  "drift_vs_yearly": {
+   "reduction": 0.011876951431479406,
+   "lo": 0.0014873975973646414,
+   "hi": 0.02680401011285591,
+   "days": 1002,
+   "coverage_miss": 0.009141716566866243,
+   "yearly_coverage_miss": 0.005109780439121803,
+   "helps": true
+  }
+ },
+ "diagnostics_not_gating": {
+  "yearly_vs_frozen": {
+   "reduction": -0.01028001441183607,
+   "lo": -0.02501675371330204,
+   "hi": 0.0004742304877524348,
+   "days": 1002
+  },
+  "drift_vs_monthly": {
+   "reduction": 0.005649374363957233,
+   "lo": -0.0031728472304422047,
+   "hi": 0.018884246032310644,
+   "days": 1002
+  },
+  "sabotage": {
+   "trained": 6,
+   "rejected": 3,
+   "promoted": 3
+  }
+ },
+ "frozen_test_read": false
+}

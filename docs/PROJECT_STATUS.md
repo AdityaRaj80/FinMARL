@@ -12,7 +12,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 **Jury verdict (2026-11-28):** code and mathematical defects were identified and repaired, but the frozen stock universe is retrospectively selected. Sixty historical constituents with available prices were excluded through a current-member sector lookup, beyond the 111 missing-history names. All existing research results are conditional on that legacy cohort. A valid historical-sector source and a new experiment are still required for an unbiased-universe claim. [Full review](../reports/jury_review.md).
 
-**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md).
+**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md). Continual learning (Step 7) passes gate A0's declared rule, but drift-triggered retraining is barely better than never retraining and its shadow test can't refuse subtly bad challengers, so yearly retraining stays; see [continual.md](../reports/continual.md).
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -34,7 +34,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | RAG reliability | R0 | **Passed on its tests** (33 gate tests; real-data conflict check on 40 events) | [RAG.md](RAG.md) |
 | Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
 | MARL value | M0 | **Passes the declared rule, not promoted**: MAPPO's lower cost comes from holding less; it fails against the fixed rule scaled to its exposure | [marl.md](../reports/marl.md) |
-| Continual learning | A0 | Not started | — |
+| Continual learning | A0 | **Passes the declared rule, not adopted**: drift retraining beats yearly but not never-retraining, and its promotion test let 3 of 6 sabotaged challengers through | [continual.md](../reports/continual.md) |
 | Public release | D0 | Not started | — |
 
 ---
@@ -515,6 +515,16 @@ in event order. See [replay.md](../reports/replay.md).
 
 MARL can never promote a model. The final holdout is never used for promotion.
 
+**As built (Step 7):** `src/aegis/continual.py` holds label maturity, a hash-chained registry whose last
+promote or rollback record names the champion, CUSUM and coverage drift alarms on matured errors, and a
+challenger lifecycle: a 21-session shadow test before promotion, and automatic rollback if the new champion
+then does worse than the model it replaced. Monitored: residuals, calibration (coverage) and missingness.
+Sentiment mix and source delay are not monitored, because the default models use no news. On 2019–2022, for
+the pooled HAR volatility model, drift-triggered retraining beats yearly retraining (QLIKE 0.4980 against
+0.5099), but not never retraining (0.4996). A sabotage run showed the 21-session shadow test promotes
+shuffled-label challengers half the time. Yearly retraining stays the default. [Continual-learning
+report](../reports/continual.md).
+
 ### 3.11 Serving
 
 | Part | Plan |
@@ -632,11 +642,15 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 
 **Done when:** the cost-matched comparison is complete and at least 100 replay fixtures reproduce exactly. MAPPO stays only if it wins.
 
-### Step 7: Continual learning (gate A0)
+### Step 7: Continual learning (gate A0): done, adaptation not adopted
 
-1. Build label maturity, drift checks, a model registry and challenger training.
-2. Compare a frozen model, monthly retraining and drift-triggered retraining.
-3. Test rollback.
+1. Done: build label maturity, drift checks, a model registry and challenger training (`src/aegis/continual.py`,
+   `tests/test_continual.py`).
+2. Done: compare a frozen model, yearly, monthly and drift-triggered retraining (`scripts/run_continual.py`).
+   Drift passes the declared rule against yearly, but is within 0.002 QLIKE of never retraining.
+3. Done: test rollback. Tests cover rejection, rollback and tamper detection. On real data, the shadow test
+   let 3 of 6 shuffled-label challengers through, so it needs a stronger test before drift retraining is
+   adopted ([continual.md](../reports/continual.md)).
 
 **Done when:** adaptation is shown to help, or a frozen model with scheduled retraining is kept.
 
