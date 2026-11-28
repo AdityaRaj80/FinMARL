@@ -29,33 +29,38 @@ def test_end():
     return pd.Timestamp(splits()["periods"]["test"][1])
 
 
-def check_dev_cutoff(until, holdout=False):
-    """holdout=True opens the frozen test year (run once per finished model); the external period stays shut."""
+def external_end():
+    return pd.Timestamp(splits()["periods"]["external"][1])
+
+
+def check_dev_cutoff(until, holdout=False, external=False):
+    """holdout=True opens the frozen test year; external=True also opens the external period. Each is run once
+    per finished model (scripts/run_test2023.py, scripts/run_external.py); the forward shadow period stays shut."""
     cut = pd.Timestamp(until)
     if pd.isna(cut):
         raise DevelopmentOnlyError("A missing cutoff cannot protect the frozen periods")
-    limit = test_end() if holdout else dev_end()
+    limit, what = ((external_end(), "the end of the external period") if external else
+                   (test_end(), "the end of the frozen test year") if holdout else (dev_end(), "the end of validation"))
     if cut > limit:
-        what = "the end of the frozen test year" if holdout else "the end of validation"
         raise DevelopmentOnlyError(f"{until} is after {what} ({limit.date()})")
 
 
-def load_prices(until=None, holdout=False):
+def load_prices(until=None, holdout=False, external=False):
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until, holdout)
+    check_dev_cutoff(until, holdout, external)
     return pd.read_parquet(PROCESSED / "prices.parquet", filters=[("date", "<=", until)])
 
 
-def load_riskfree(until=None, holdout=False):
+def load_riskfree(until=None, holdout=False, external=False):
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until, holdout)
+    check_dev_cutoff(until, holdout, external)
     return pd.read_parquet(PROCESSED / "riskfree.parquet").loc[:until]
 
 
-def load_news(until=None, columns=None, holdout=False):
+def load_news(until=None, columns=None, holdout=False, external=False):
     """Local canonical news table, limited by first usable session, not publication date."""
     until = dev_end() if until is None else pd.Timestamp(until)
-    check_dev_cutoff(until, holdout)
+    check_dev_cutoff(until, holdout, external)
     return pd.read_parquet(PROCESSED / "news.parquet", columns=columns,
                            filters=[("eligible_session", "<=", until)])
 

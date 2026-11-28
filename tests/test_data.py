@@ -60,3 +60,11 @@ def test_holdout_opens_only_the_frozen_test_year():
         check_dev_cutoff("2023-01-03")  # and the default still refuses the test year
     with pytest.raises(DevelopmentOnlyError):
         load_prices("2024-06-28", holdout=True)
+
+
+def test_external_flag_opens_the_external_period_only():
+    check_dev_cutoff("2026-10-28", external=True)
+    with pytest.raises(DevelopmentOnlyError):
+        check_dev_cutoff("2026-10-29", external=True)  # the forward shadow period is never read
+    with pytest.raises(DevelopmentOnlyError):
+        check_dev_cutoff("2024-01-02", holdout=True)  # the test-year flag alone still stops at 2023
