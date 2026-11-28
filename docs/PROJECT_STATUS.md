@@ -12,7 +12,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 **Jury verdict (2026-11-28):** code and mathematical defects were identified and repaired, but the frozen stock universe is retrospectively selected. Sixty historical constituents with available prices were excluded through a current-member sector lookup, beyond the 111 missing-history names. All existing research results are conditional on that legacy cohort. A valid historical-sector source and a new experiment are still required for an unbiased-universe claim. [Full review](../reports/jury_review.md).
 
-**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md).
+**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md).
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -33,7 +33,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | News value | N0 | **Primary late-fusion experiment failed**; simpler count/event features remain exploratory | [news.md](../reports/news.md) |
 | RAG reliability | R0 | **Passed on its tests** (33 gate tests; real-data conflict check on 40 events) | [RAG.md](RAG.md) |
 | Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
-| MARL value | M0 | Not started | — |
+| MARL value | M0 | **Passes the declared rule, not promoted**: MAPPO's lower cost comes from holding less; it fails against the fixed rule scaled to its exposure | [marl.md](../reports/marl.md) |
 | Continual learning | A0 | Not started | — |
 | Public release | D0 | Not started | — |
 
@@ -463,6 +463,16 @@ net_pnl
 
 **Exit rule for gate M0:** MAPPO must improve quality at a fixed cost, or match quality at a lower cost, against both the fixed pipeline and the heuristic or bandit, with confidence intervals. If it loses, the simpler policy ships as the default and the MAPPO result is reported honestly. If four learned agents prove too costly, the design shrinks to two.
 
+**As built (Step 6):** two learned agents, shared across stocks: an evidence agent (skip or check) and a risk
+allocator (hold, up 5%, down 5%, flat). ForecastManager was dropped, because the forecast is frozen, and
+NewsScout was merged into the evidence agent. Checks use the Step 4 retrieval, precomputed per decision. The
+attribution gate, throttle, 8-check budget and Step 5 limits are enforced, and every evaluated episode replays
+through `aegis.paper.run`. Train 2019–2021, test 2022; 2023 is untouched. On 2022, MAPPO "matches at lower
+cost" against the fixed rule, the heuristic and the bandit, so the declared rule passes. But it holds 12% gross
+against the fixed rule's 66%, the fixed rule scaled to that exposure passes the same test, and MAPPO fails
+against the scaled rule. MAPPO is not promoted. A future gate should compare cost per unit of exposure.
+[MARL report](../reports/marl.md).
+
 ### 3.9 Risk rules and backtest
 
 **Hard limits, never learned:**
@@ -612,12 +622,13 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 
 **Done when:** the same inputs always give the same log, and limits can't be bypassed.
 
-### Step 6: MARL (gate M0)
+### Step 6: MARL (gate M0): done, MAPPO not promoted
 
-1. Build the replay environment and test it with scripted policies.
-2. Train the bandit and single PPO first, then IPPO and MAPPO.
-3. Add the attribution gate and reward-gaming tests.
-4. Run held-out replay with several seeds.
+1. Done: build the replay environment and test it with scripted policies (`src/aegis/marl/`, `tests/test_marl.py`).
+2. Done: train the bandit and single PPO first, then IPPO and MAPPO (`scripts/run_marl.py`, 5 seeds each).
+3. Done: add the attribution gate and reward-gaming tests.
+4. Done: run held-out 2022 replay with 5 seeds. 900 replay fixtures reproduce exactly. The declared rule passes,
+   but only through lower exposure, so the fixed rule stays the default ([marl.md](../reports/marl.md)).
 
 **Done when:** the cost-matched comparison is complete and at least 100 replay fixtures reproduce exactly. MAPPO stays only if it wins.
 
