@@ -1,0 +1,112 @@
+{
+ "gate": "M0",
+ "passed": true,
+ "stronger_simple_rung": "heuristic",
+ "test_period": [
+  2022,
+  2022
+ ],
+ "train_period": [
+  2019,
+  2021
+ ],
+ "rule": "quality is the annualised Sharpe ratio of weekly excess log\nreturns, net of trading costs; cost is trading cost plus evidence-check cost. MAPPO passes against a rung if\nthe 95% block-bootstrap interval of the Sharpe difference is above zero at no more cost, or if it matches\nquality (the interval includes zero and the difference is at least -0.10) at no more than 80% of the cost.\nIt must pass against the fixed pipeline and against the stronger of the heuristic and the bandit.",
+ "comparisons": {
+  "ppo_vs_fixed": {
+   "sharpe_gap": 0.5588846613162788,
+   "lo": -1.126049008624948,
+   "hi": 2.579026416202684,
+   "cost": 0.014260070821350071,
+   "base_cost": 0.025372463000619582,
+   "verdict": "matches at lower cost"
+  },
+  "ppo_vs_heuristic": {
+   "sharpe_gap": 0.8779589042290797,
+   "lo": -0.7904568597785033,
+   "hi": 2.870948284703766,
+   "cost": 0.014260070821350071,
+   "base_cost": 0.013503871355530774,
+   "verdict": "fails"
+  },
+  "ppo_vs_bandit": {
+   "sharpe_gap": 1.1900920068579368,
+   "lo": -0.06519720940436856,
+   "hi": 2.6299834342887034,
+   "cost": 0.014260070821350071,
+   "base_cost": 0.01820760828377129,
+   "verdict": "matches at lower cost"
+  },
+  "ippo_vs_fixed": {
+   "sharpe_gap": 0.019790290133841926,
+   "lo": -1.5621734973750843,
+   "hi": 1.9718587724283254,
+   "cost": 0.01741916045980829,
+   "base_cost": 0.025372463000619582,
+   "verdict": "matches at lower cost"
+  },
+  "ippo_vs_heuristic": {
+   "sharpe_gap": 0.3388645330466429,
+   "lo": -1.3254178812635626,
+   "hi": 2.301629014465722,
+   "cost": 0.01741916045980829,
+   "base_cost": 0.013503871355530774,
+   "verdict": "fails"
+  },
+  "ippo_vs_bandit": {
+   "sharpe_gap": 0.6509976356754998,
+   "lo": -0.23333543627305256,
+   "hi": 1.570481785952841,
+   "cost": 0.01741916045980829,
+   "base_cost": 0.01820760828377129,
+   "verdict": "fails"
+  },
+  "mappo_vs_fixed": {
+   "sharpe_gap": -0.014636219187182054,
+   "lo": -1.7106016748783808,
+   "hi": 2.004388079025111,
+   "cost": 0.005136581347765395,
+   "base_cost": 0.025372463000619582,
+   "verdict": "matches at lower cost"
+  },
+  "mappo_vs_heuristic": {
+   "sharpe_gap": 0.3044380237256189,
+   "lo": -1.404900838898272,
+   "hi": 2.278763960018122,
+   "cost": 0.005136581347765395,
+   "base_cost": 0.013503871355530774,
+   "verdict": "matches at lower cost"
+  },
+  "mappo_vs_bandit": {
+   "sharpe_gap": 0.6165711263544759,
+   "lo": -0.4228005888915981,
+   "hi": 1.8841741736997746,
+   "cost": 0.005136581347765395,
+   "base_cost": 0.01820760828377129,
+   "verdict": "matches at lower cost"
+  }
+ },
+ "diagnostics_not_gating": {
+  "scale": 0.2129,
+  "sharpe": -0.46103808200121127,
+  "total_cost": 0.011863508339749702,
+  "avg_gross": 0.14197470261821143,
+  "fixed_scaled_vs_fixed": {
+   "sharpe_gap": 0.22071312707554785,
+   "lo": -0.3401405805821686,
+   "hi": 0.7776549640089251,
+   "cost": 0.011863508339749702,
+   "base_cost": 0.025372463000619582,
+   "verdict": "matches at lower cost"
+  },
+  "mappo_vs_fixed_scaled": {
+   "sharpe_gap": -0.2353493462627299,
+   "lo": -2.07729702510933,
+   "hi": 1.685653833153071,
+   "cost": 0.005136581347765395,
+   "base_cost": 0.011863508339749702,
+   "verdict": "fails"
+  }
+ },
+ "frozen_test_read": false,
+ "default": "MAPPO"
+}

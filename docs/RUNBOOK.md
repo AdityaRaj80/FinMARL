@@ -313,3 +313,48 @@ Windows Credential Manager.
 - **PR:** https://github.com/AdityaRaj80/FinMARL/pull/2, `sussiboisource/rag-paper-trading` into `main`. It is
   ready for review, not a draft, and GitHub reports it mergeable. The repo has no CI checks.
 - **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-28 — MARL decision layer, gate M0 (status Step 6)
+
+- **Branch:** `sussiboisource/marl`, from `sussiboisource/rag-paper-trading` (it needs the RAG and paper engine).
+- **What / why:** Step 6 asks for a replay environment, the six-rung comparison ladder, the attribution gate,
+  reward-gaming tests, a held-out multi-seed replay and at least 100 exact replay fixtures. MAPPO stays only if
+  it wins.
+  - **`scripts/build_marl_inputs.py` (new):** writes `data/marl/` (gitignored).
+    - `forecasts.parquet`: the Step 5 five-seed LightGBM bag per fold.
+    - `news.parquet`: 5-session own-news count and a trailing-63 z-score.
+    - `evidence.parquet`: one Step 4 retrieval per (decision, stock), with the same query and 17:00 New York
+      cutoff as Step 5.
+    - `meta.json` and the retrieval ledger.
+    - It took about 2.5 h (5,050 searches).
+  - **`src/aegis/marl/` (new):**
+    - `env.py`: the replay environment. It holds the attribution gate, the throttle, the 8-check budget, the
+      no-buy-without-fresh-valid-evidence rule, the Step 5 limits in numpy, the reward, and `frames()` for
+      replaying through `aegis.paper.run`.
+    - `policies.py`: the fixed, heuristic and bandit rungs.
+    - `ppo.py`: PPO, IPPO and MAPPO.
+  - **`scripts/run_marl.py` (new):**
+    - It trains 15 runs (3 kinds × 5 seeds) on 5 processes in about 35 min, then evaluates every rung on
+      2019–2021 and on 2022 through the paper engine.
+    - A rerun must reproduce each existing ledger byte for byte.
+    - It writes `reports/marl/` and `tests/fixtures/marl_replay.json`.
+    - `--eval` rebuilds everything from the saved models in about 1 min.
+  - **Fixed after the first evaluation:** an all-cash book's Sharpe was rounding noise divided by rounding noise
+    (−0.92 and +2.42). `sharpe()` now returns 0 when the standard deviation is below 1e-9. No gate comparison
+    changed.
+  - **Added after the first evaluation, outside the gate:** a diagnostic run of the fixed rule scaled to
+    MAPPO's training-years exposure (× 0.213), recorded under `diagnostics_not_gating` in `gate.json`.
+- **Results:** see [marl.md](../reports/marl.md).
+  - The declared M0 rule passes: MAPPO "matches at lower cost" against the fixed rule, the heuristic and the
+    bandit.
+  - But MAPPO holds 12% gross against the fixed rule's 66%. The scaled fixed rule passes the same test
+    against the full rule, and MAPPO fails against the scaled rule. Two of five MAPPO seeds never trade.
+  - **Decision:** MAPPO is not promoted, and the fixed rule stays the default. The 95% intervals on 2022 span
+    3 to 4 Sharpe points.
+- **Verify:**
+  - `python -m pytest -q` gives 246 passed. `tests/test_marl.py` includes the fixtures test: 900 decision
+    records from 18 policies reproduce exactly.
+  - `python scripts/run_marl.py --eval` reproduced all 38 ledgers byte for byte.
+- **Files:** `scripts/build_marl_inputs.py`, `scripts/run_marl.py`, `src/aegis/marl/`, `tests/test_marl.py`,
+  `tests/fixtures/marl_replay.json`, `reports/marl.md`, `reports/marl/`, `docs/PROJECT_STATUS.md`,
+  `docs/RUNBOOK.md`.
