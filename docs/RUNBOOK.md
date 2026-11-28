@@ -519,3 +519,41 @@ Windows Credential Manager.
   draft.
 - **Merge order:** PR #2, #3, #4, then #5.
 - **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — External period 2024 to 2026-10-28, run once; release README (status Step 8b)
+
+- **Branch:** `sussiboisource/release`.
+- **Approval:** the user asked for the external check and the README.
+- **Before any price, label or outcome from 2024 onward was read** (commit `750462f`):
+  - `reports/external/PROTOCOL.md` fixed the four defaults, the yearly refits at the start of 2024, 2025 and
+    2026, the metrics and the rules. Only per-year row counts were read, to confirm coverage.
+  - The pre-declared additions were the Sharpe-gap interval and the per-year results.
+  - `aegis.data` gained an explicit `external=True` flag. The forward shadow period stays closed, and
+    `tests/test_data.py` checks it. `run_baselines.build_panel` passes the flag through.
+  - `scripts/run_external.py` refuses to run twice or on uncommitted code. `run_test2023.py` was left as run.
+  - **Dry run:** the script ran on the used 2023 fold into the scratchpad and reproduced the 2023 test exactly.
+  - 289 tests passed.
+- **Run:** `python scripts/run_external.py`, once, in about 15 minutes. It wrote
+  `reports/external/summary.json` and the ledger `data/paper/external.jsonl` (gitignored, valid, sha256
+  `2a93e30b…cdc1bd4`).
+- **Results:** see [external.md](../reports/external.md).
+  - **Returns:** R² −1.55%, IC 0.003: no signal.
+  - **Variance:** HAR beats EWMA (QLIKE reduction 0.050, 95% interval 0.012 to 0.096) and 21-day rolling, with
+    91.5% coverage.
+  - **Fixed rule:** Sharpe 0.82 against 1.21 for equal weight. The gap is −0.39, with an interval of −1.27 to
+    0.34. 17 buys were blocked by contradicted evidence.
+  - **No default changes.** Historical data is now used up.
+  - **Corrected before commit:** my first draft said the rule trailed in "6 of 8 years". The check against
+    `reports/replay/by_year.csv` showed it trails in 5 of the 7 full years by return.
+- **README:** rewritten for release. It covers:
+  - what AEGIS is, and the results in one paragraph;
+  - the step-by-step gates;
+  - the bounding caveats, kept from the jury review;
+  - the pipeline;
+  - the quick start, with the API, dashboard, red-team and live feeds;
+  - the rebuild order, layout, rights and citation.
+
+  It notes there is no licence file yet.
+- **Files:** `src/aegis/data.py`, `scripts/run_baselines.py`, `scripts/run_external.py`, `tests/test_data.py`,
+  `reports/external/PROTOCOL.md`, `reports/external/summary.json`, `reports/external.md`, `README.md`,
+  `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.

@@ -23,11 +23,16 @@ real money. MARL can never promote a model.
 ## Evaluation
 
 Development folds 2019–2022 ([scorecard](SCORECARD.md)), plus the frozen 2023 test run once
-([test2023.md](../reports/test2023.md)). The 2024–2026 external period has not been run.
+([test2023.md](../reports/test2023.md)) and the 2024–2026 external period run once
+([external.md](../reports/external.md)).
 
 - **2023 test:** return R² −0.25% (IC 0.017, not significant). HAR QLIKE 0.435 with 92% coverage. The fixed
   rule's Sharpe was 2.45 against 1.46 for equal weight, but the gap is not significant over one year, and the
   rule lost to equal weight in development.
+- **2024 to 2026-10 (external):**
+  - returns: R² −1.55%, IC 0.003;
+  - variance: HAR QLIKE 0.558, beating EWMA (0.608, significant) and 21-day rolling, with 91.5% coverage;
+  - fixed rule: Sharpe 0.82 against 1.21 for equal weight.
 
 - **Returns:** R² against zero is negative, and the mean daily IC is small (0.007 to 0.033 depending on the
   retraining schedule). Treat the mean forecast as noise plus a weak ranking signal.

@@ -12,7 +12,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 **Jury verdict (2026-11-28):** code and mathematical defects were identified and repaired, but the frozen stock universe is retrospectively selected. Sixty historical constituents with available prices were excluded through a current-member sector lookup, beyond the 111 missing-history names. All existing research results are conditional on that legacy cohort. A valid historical-sector source and a new experiment are still required for an unbiased-universe claim. [Full review](../reports/jury_review.md).
 
-**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md). Continual learning (Step 7) passes gate A0's declared rule, but drift-triggered retraining is barely better than never retraining and its shadow test can't refuse subtly bad challengers, so yearly retraining stays; see [continual.md](../reports/continual.md). Step 8a adds a local API and dashboard over the replay, offline-tested live ingestion and four red-team demos that all held ([SCORECARD.md](SCORECARD.md)); the 2023 test and any public release are still to be decided.
+**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md). The MARL layer (Step 6) passes gate M0's declared rule only by holding less, so MAPPO is not promoted and the fixed rule stays the default; see [marl.md](../reports/marl.md). Continual learning (Step 7) passes gate A0's declared rule, but drift-triggered retraining is barely better than never retraining and its shadow test can't refuse subtly bad challengers, so yearly retraining stays; see [continual.md](../reports/continual.md). Step 8a adds a local API and dashboard over the replay, offline-tested live ingestion and four red-team demos that all held ([SCORECARD.md](SCORECARD.md)); the frozen 2023 test and the 2024–2026 external period were each run once under protocols committed first: the variance forecast holds up, there is no return edge, and the fixed rule trails equal weight overall ([test2023.md](../reports/test2023.md), [external.md](../reports/external.md)). Live feeds and any public release are still to be decided.
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -674,8 +674,14 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 3. Done for 2023 (8b): the frozen test was run once on 2026-11-29 for the four defaults. The protocol was
    committed first ([test2023.md](../reports/test2023.md)). Returns show no signal, and HAR ties EWMA. The
    fixed rule beat equal weight in 2023 (Sharpe 2.45 against 1.46), but not significantly, and it lost in
-   development. No default changes. The external period (2024–2026), the live feeds and anything public
-   still need your go-ahead.
+   development. No default changes. The external period (2024 to 2026-10-28) was then run once, with its own
+   protocol committed first ([external.md](../reports/external.md)):
+   - returns show no signal;
+   - HAR beats EWMA and 21-day rolling significantly;
+   - the fixed rule trails equal weight (Sharpe 0.82 against 1.21, not significant);
+   - no default changes.
+
+   The live feeds and anything public still need your go-ahead.
 4. Drafted (8a): the model card ([MODEL_CARD.md](MODEL_CARD.md)), the scorecard ([SCORECARD.md](SCORECARD.md))
    and the video script ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md)). Recording the video and the release README are
    open.
@@ -702,7 +708,7 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 | Data rights | Fine for a private, non-commercial prototype. Alpaca, FNSPID and Yahoo text or data must not be redistributed |
 | FinBERT weights | Licence must be checked before serving or releasing them publicly |
 | 8 GB GPU | Not yet measured; a small amount of rented compute may be needed |
-| Reused test data | 2023 has now been used once (2026-11-29) and changed no default. The 2024–2026 external period is the remaining untouched check |
+| Reused test data | 2023 and 2024–2026 have each been used once (2026-11-29) and changed no default. Historical data is used up; the forward shadow period (live paper trading) is the only untouched check left |
 
 ---
 
