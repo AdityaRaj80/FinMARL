@@ -72,6 +72,14 @@
   "ledger": {
    "valid": true,
    "sha256": "16af896476101459f9facc1c8e487a4d7b29edce0911c4712220a49b16bc840c"
+  },
+  "validation": {
+   "status": "superseded_requires_recompute",
+   "date": "2026-11-29",
+   "scope": "strategy and evidence-check results",
+   "reason": "Pre-trade checks previously skipped unchanged desired weights and accepted empty retrieval; historical strategy results do not validate the corrected evidence-gated rule.",
+   "original_values_retained": true,
+   "corrected_experiment_run": false
   }
  },
  "retraining": "yearly: the models above are the 2023 retrain"

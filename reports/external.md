@@ -1,5 +1,7 @@
 # External period 2024-01-01 to 2026-10-28: results (run once)
 
+**Review correction — 2026-11-29:** Strategy/evidence-check results below are superseded by the pre-trade validation fix. Forecast/variance results are outside this defect. The external period was not rerun; archived trading figures do not validate the corrected strategy. See [PR fixes](pr_fixes.md).
+
 The protocol was fixed and committed before the run ([PROTOCOL.md](external/PROTOCOL.md), commit `750462f`).
 The run read data through 2026-10-28 only; nothing from the forward shadow period was read. The models were
 refitted yearly, at the start of 2024, 2025 and 2026. Machine output is in

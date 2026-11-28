@@ -1,24 +1,28 @@
 # FinMARL / AEGIS
 
 AEGIS is a research prototype that forecasts 25 large US stocks, checks the news it relies on against SEC
-filings, and paper trades under hard risk limits. Every step is point-in-time and reproducible. It also tests
+filings, and paper trades under hard risk limits. It also tests
 whether learned multi-agent reinforcement learning (MARL) and continual retraining improve on simple rules.
 
 **It is not investment advice, and not for trading real money.**
 
 ## Results in one paragraph
 
-The engineering holds up, and the finance mostly does not:
-- **Point-in-time and reproducible:** data and retrieval are point-in-time, the limits can't be bypassed, and
-  hash-chained ledgers reproduce byte for byte.
-- **Safeguards hold:** they held under four red-team attacks.
+The PR review fixed evidence bypasses and a MARL training-window leak. Historical
+strategy and MARL comparisons are superseded; corrected evaluations are pending.
+See the [fixes and local CI](reports/pr_fixes.md).
+
+- **Engineering checks:** synthetic regressions cover point-in-time retrieval, evidence-gated buys,
+  finite execution results, purged training windows and missing-input recovery.
+- **Integration pending:** real RAG, model and replay artifacts are absent from this checkout, so the
+  full replay/API/red-team integration checks could not run locally.
 - **One durable positive:** the 5-day volatility forecast (pooled HAR) beats the simple references out of
   sample through October 2026.
 - **No return signal:** prices alone don't give a reliable return signal, and news adds no demonstrated
   forecast value.
-- **No trading edge:** the fixed trading rule trails equal weight across 2019–2026, apart from a 2023 win that
-  isn't statistically significant.
-- **No learned improvement:** MARL and adaptive retraining did not beat the simple defaults.
+- **Trading evaluation pending:** archived strategy figures do not validate the corrected rule.
+- **No learned policy promoted:** MAPPO needs retraining and evaluation with the corrected boundary.
+  Yearly retraining remains the default.
 
 ## Status and results
 
@@ -30,12 +34,12 @@ Each step has a pre-declared gate, and every default was fixed before the held-o
 | 2. Forecaster | Does a deep model (TFT, PatchTST) help? | TFT compared and calibrated; 2022 90% coverage 87.3%; not promoted | — |
 | 3. News (N0) | Do FinBERT news features help? | Primary test failed; count and event features match the small gain | No news model |
 | 4. RAG (R0) | Is evidence retrieval point-in-time and reliable? | Passed 33 tests; conflicts checked on 40 real events | Point-in-time RAG |
-| 5. Paper trading | Can it trade reproducibly under limits? | Yes: byte-identical ledgers, frozen limits, fail-safes | Fixed rule |
-| 6. MARL (M0) | Does MAPPO beat simple rules? | Only by holding less: it fails against the fixed rule at the same exposure | Fixed rule |
+| 5. Paper trading | Can it trade reproducibly under limits? | Fail-open paths fixed; corrected historical replay pending | Fixed rule, evaluation pending |
+| 6. MARL (M0) | Does MAPPO beat simple rules? | Previous assessment superseded by training-boundary fix; gate pending | Fixed rule; no MAPPO promotion |
 | 7. Continual (A0) | Does adaptive retraining help? | Barely beats never retraining; the shadow test let 3 of 6 sabotaged challengers through | Yearly retraining |
-| 8a. Product | API, dashboard, live ingestion, red-team | Built; all four red-team demos held | — |
-| 8b. Frozen 2023 test | Run once | Variance: HAR ties EWMA. Fixed rule Sharpe 2.45 against 1.46 for equal weight, not significant | Unchanged |
-| 8b. External 2024 to 2026-10 | Run once | Variance: HAR beats EWMA significantly. Fixed rule Sharpe 0.82 against 1.21 | Unchanged |
+| 8a. Product | API, dashboard, live ingestion, red-team | Built; boundary/input regressions pass; full integration artifacts unavailable locally | — |
+| 8b. Frozen 2023 test | Run once | Variance: HAR ties EWMA. Historical strategy results superseded; test not rerun | Unchanged |
+| 8b. External 2024 to 2026-10 | Run once | Variance: HAR beats EWMA significantly. Historical strategy results superseded; period not rerun | Unchanged |
 
 Details: the [scorecard](docs/SCORECARD.md), the [project status](docs/PROJECT_STATUS.md), and the reports
 for each step:
@@ -46,6 +50,8 @@ for each step:
 - [2023 test](reports/test2023.md), [external period](reports/external.md).
 
 The open release items (Step 8b) are:
+- rebuilding the corrected development replay and MARL evaluations;
+- restoring the artifacts needed for full integration checks;
 - running the live feeds;
 - recording the demo video;
 - settling the data rights;
@@ -54,7 +60,8 @@ The open release items (Step 8b) are:
 ## Caveats that bound every result
 
 - **The historical cohort is selection-biased.** 60 past index members with available prices were left out by a
-  current-sector lookup, and 111 lack history. All scores are conditional on this frozen legacy cohort. See the
+  current-sector lookup, and 111 had missing or insufficient cached Yahoo history. The local audit recovered
+  complete 2015 OHLCV for 45, still provisional. All scores are conditional on the frozen legacy cohort. See the
   [jury findings](reports/jury_review.md) and the [local liquidity audit](reports/local_liquidity.md).
 - **Some dates are unverified.** FNSPID has seven unresolved timestamp disagreements affecting 11 records, so
   the primary experiments use Alpaca news only. The publisher-date audit is still open: 118 of 120 sampled dates

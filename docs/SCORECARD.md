@@ -1,5 +1,7 @@
 # AEGIS scorecard (draft, Step 8a)
 
+**PR review correction — 2026-11-29:** Rows for paper trading, MARL and held-out strategy results below describe archived runs. They do not validate the corrected code. M0 is pending, not passed; no learned policy is promoted. Missing-input and API/ingestion fixes have synthetic regression coverage; real-history integration artifacts remain unavailable locally. See [fixes and validation](../reports/pr_fixes.md).
+
 Every gate, its result, and what ships as the default. All figures are on development data, 2019–2022.
 The frozen 2023 test ([test2023.md](../reports/test2023.md)) and the 2024–2026 external period
 ([external.md](../reports/external.md)) have each been run once for the four defaults, under protocols

@@ -1,0 +1,156 @@
+{
+  "date": "2026-11-29",
+  "scope": "PRs 2-5 correctness fixes; final combined tree before per-PR cherry-picks",
+  "original_stack_head": "54b15a1c1bc7a9771c5e14daf8ebffc6f1e5f5be",
+  "tests": 360,
+  "passed": 335,
+  "skipped": 25,
+  "failed": 0,
+  "partitions": {
+    "base": {
+      "tests": 155,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "passed": 155,
+      "skip_reasons": []
+    },
+    "paper": {
+      "tests": 100,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1,
+      "passed": 99,
+      "skip_reasons": [
+        "local RAG index not built"
+      ]
+    },
+    "models": {
+      "tests": 60,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 1,
+      "passed": 59,
+      "skip_reasons": [
+        "needs data/marl and the trained models (python scripts/run_marl.py)"
+      ]
+    },
+    "serve": {
+      "tests": 45,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 23,
+      "passed": 22,
+      "skip_reasons": [
+        "needs data/ (paper and MARL ledgers)",
+        "needs data/marl, data/paper and data/rag"
+      ]
+    }
+  },
+  "python_files_parsed": 83,
+  "dashboard_js_syntax": "passed",
+  "diff_whitespace": "passed",
+  "pinned_dependencies": {
+    "numpy": {
+      "requirement": "==2.4.6",
+      "installed": "2.4.6"
+    },
+    "pandas": {
+      "requirement": "==3.0.3",
+      "installed": "3.0.3"
+    },
+    "pyarrow": {
+      "requirement": "==25.0.1",
+      "installed": "25.0.1"
+    },
+    "pyyaml": {
+      "requirement": "==6.0.3",
+      "installed": "6.0.3"
+    },
+    "yfinance": {
+      "requirement": "==1.7.0",
+      "installed": "1.7.0"
+    },
+    "duckdb": {
+      "requirement": "==1.5.5",
+      "installed": "1.5.5"
+    },
+    "scikit-learn": {
+      "requirement": "==1.9.0",
+      "installed": "1.9.0"
+    },
+    "lightgbm": {
+      "requirement": "==4.6.0",
+      "installed": "4.6.0"
+    },
+    "scipy": {
+      "requirement": "==1.18.0",
+      "installed": "1.18.0"
+    },
+    "torch": {
+      "requirement": "==2.13.0",
+      "installed": "2.13.0+cu130"
+    },
+    "pytest": {
+      "requirement": "==9.1.1",
+      "installed": "9.1.1"
+    },
+    "transformers": {
+      "requirement": "==5.13.1",
+      "installed": "5.13.1"
+    },
+    "huggingface-hub": {
+      "requirement": "==1.23.0",
+      "installed": "1.23.0"
+    },
+    "safetensors": {
+      "requirement": "==0.8.0",
+      "installed": "0.8.0"
+    },
+    "tokenizers": {
+      "requirement": "==0.22.2",
+      "installed": "0.22.2"
+    },
+    "datasketch": {
+      "requirement": "==2.0.0",
+      "installed": "2.0.0"
+    },
+    "sentence-transformers": {
+      "requirement": "==6.3.0",
+      "installed": "6.3.0"
+    },
+    "fastapi": {
+      "requirement": "==0.165.0",
+      "installed": "0.165.0"
+    },
+    "uvicorn": {
+      "requirement": "==0.55.0",
+      "installed": "0.55.0"
+    },
+    "httpx": {
+      "requirement": "==0.29.0",
+      "installed": "0.29.0"
+    }
+  },
+  "corrected_historical_experiments_run": false,
+  "heldout_experiments_rerun": false,
+  "live_feeds_contacted": false,
+  "legacy_marl_artifacts_accepted": false,
+  "historical_strategy_and_marl_status": "superseded_requires_recompute",
+  "source_sha256_lf": {
+    "scripts/run_marl.py": "36ca354472c381da3fafc163df973bd6bd63922e61c966b1284b009f56ae099e",
+    "scripts/run_replay.py": "bfa0507c1fe5ccccf5570a546bf049555a64a463a90a0fb0fe8c8455da23800b",
+    "src/aegis/api.py": "f9f00423cce6443d82d721359775251000d388da38a54ae6630439ec4a05b979",
+    "src/aegis/continual.py": "5d808bbb27a3755322004dc2c17f675508db8fd5cf5b1898a4f958bcd07f6544",
+    "src/aegis/ingest.py": "6be87ff6fde9a7471a6d9af5315037f7bbefb260c35fb9db311652cbf403e59f",
+    "src/aegis/marl/env.py": "8e8f2a2aa9ae4b4cc5c03c3875effbb0edb28fa9ef74dc5c35c30d119fa1c0b4",
+    "src/aegis/marl/policies.py": "d8ede35c8a9cc172f333aadb633ce17cd39ff055f85df945383b35d26988f376",
+    "src/aegis/paper.py": "d0689ff84e217931ebf341f8cdd63db154f095259b35b8b51311e3e9f515330d",
+    "tests/test_api_validation.py": "141bff2c69f373d7ec091228b59058ea53cb9906163795b07431a7b2150d4495",
+    "tests/test_continual.py": "6d1b71d9dc66f447fe27fef945e9b5429515c77a31a73782da112cd546ca3de5",
+    "tests/test_ingest.py": "8864d7f7feccfa27775fe0ae11218f229db9c01a3521b120c78ba6f5b6d28ad2",
+    "tests/test_marl.py": "b584f85b0a9b3cac8ab46a9c39c946242218f753e727aed4def04c38e47eef0f",
+    "tests/test_paper.py": "5851d718b29a4d83dd47740f5db303808a7702fc19bf18d5b7968fb182ed6168",
+    "tests/test_replay.py": "bb1f8f113ca5b2030a564ad624b0912425d2e195cf130f2ba77877cecc7448c8"
+  }
+}

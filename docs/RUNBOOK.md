@@ -634,3 +634,20 @@ Windows Credential Manager.
 - **Remaining low-sensitivity detail:** the runbook names `D:\Projects\finmarl-cache` folders. That shows folder
   layout only.
 - **Files:** `docs/RUNBOOK.md`.
+
+
+## 2026-11-29 — PR review corrections and local CI
+
+Fixed the unchanged-target/empty-retrieval buy bypasses, invalid paper execution
+inputs/results, MARL outcome-boundary leakage and legacy-model provenance,
+continual-learning gaps, API dates and ingestion duplicates. The combined local
+suite passes 335 tests; 25 integration tests skip because their private RAG/model/
+ledger artifacts are absent. All 20 declared dependency pins were checked in an
+isolated environment, with tests split among parallel workers.
+
+Historical replay/strategy and MARL comparisons are marked superseded; M0 is
+pending and MAPPO is not promoted. Archived holdout/external trading results were
+not rerun. Corrected MARL evaluation requires training-protocol provenance; old
+model files alone are refused. See [PR fixes](../reports/pr_fixes.md) and its
+machine validation record for reproduction and scope. The frozen legacy universe
+is unchanged. No live feeds were contacted and no licensed inputs are committed.

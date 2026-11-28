@@ -57,12 +57,15 @@ class Store:
             self.seen = {json.loads(x)["id"] for x in self.path.read_text(encoding="utf-8").splitlines()}
 
     def add(self, records):
-        new = [r for r in records if r["id"] not in self.seen]
+        count = 0
         with open(self.path, "a", encoding="utf-8") as f:
-            for r in new:
+            for r in records:
+                if r["id"] in self.seen:
+                    continue
                 f.write(json.dumps(r, sort_keys=True) + "\n")
                 self.seen.add(r["id"])
-        return len(new)
+                count += 1
+        return count
 
 
 def alpaca_news(client, symbols, start):

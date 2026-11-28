@@ -1,5 +1,7 @@
 # AEGIS 3.0: Project Status and Architecture
 
+**PR fix status — 2026-11-29:** Evidence bypasses, a MARL outcome-boundary leak, missing-input lifecycle failures and API/ingestion defects are fixed with regressions. Historical replay/strategy and MARL comparisons elsewhere in this document are archived and superseded, with corrected evaluations pending. M0 is not currently passed. The frozen legacy cohort remains unchanged; held-out experiments were not rerun. See [fixes and local CI](../reports/pr_fixes.md).
+
 **Status date:** 2026-11-28
 
 AEGIS (Adaptive Evidence-Gated Intelligence System) is an applied AI/ML portfolio project, not a live trading system. Once built, it will:

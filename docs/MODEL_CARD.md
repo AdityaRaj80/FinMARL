@@ -1,5 +1,7 @@
 # Model card: AEGIS defaults (draft, Step 8a)
 
+**PR review correction — 2026-11-29:** The historical fixed-rule strategy and MARL comparisons below are superseded; corrected evaluations are pending. Evidence bypasses and a training/evaluation boundary leak have been fixed. Forecast/variance figures are outside these defects. See [fixes and validation](../reports/pr_fixes.md).
+
 ## What ships
 
 | Component | Model | Inputs | Output | Training |

@@ -57,6 +57,12 @@ def policy_path(policy):
     return STEP5 if policy == "step5" else MARL_RUNS / f"2022_{policy}.jsonl"
 
 
+def replay_validation(policy):
+    path = REPORTS / ("replay/summary.json" if policy == "step5" else "marl/gate.json")
+    return json.loads(path.read_text()).get("validation", {"status": "not_recorded"}) if path.exists() else {
+        "status": "not_available"}
+
+
 @lru_cache(maxsize=1)
 def forecasts():
     fc = pd.read_parquet(PROCESSED / "baseline_oos.parquet", columns=["date", "ticker", "fold", RETURN_MODEL, VOL_MODEL])
@@ -83,11 +89,29 @@ def ticker_or_404(ticker):
     return t
 
 
+def session_date(value):
+    """Validate a session date; timestamps with an offset use their New York date."""
+    if value is None:
+        return None
+    try:
+        date = pd.Timestamp(value)
+        if pd.isna(date):
+            raise ValueError("missing date")
+        if date.tzinfo is not None:
+            date = date.tz_convert("America/New_York").tz_localize(None)
+        return date.normalize()
+    except (ValueError, TypeError, OverflowError) as error:
+        raise HTTPException(422, "date must be a valid date or ISO timestamp") from error
+
+
 def day_or_latest(dates, date):
+    date = session_date(date)
     dates = pd.DatetimeIndex(sorted(set(dates)))
+    if dates.empty:
+        raise HTTPException(404, "no replay sessions available")
     if date is None:
         return dates[-1]
-    pos = dates.searchsorted(pd.Timestamp(date), side="right") - 1
+    pos = dates.searchsorted(date, side="right") - 1
     if pos < 0:
         raise HTTPException(404, f"nothing on or before {date}")
     return dates[pos]
@@ -115,10 +139,11 @@ def get_symbols():
 def news(ticker: str, until: str | None = None, limit: int = Query(20, ge=1, le=200)):
     """Headlines usable by the decision on `until` (eligible session on or before it). No article bodies."""
     t = ticker_or_404(ticker)
+    until = session_date(until)
     df = news_table()
     df = df[df.ticker == t]
     if until is not None:
-        df = df[df.eligible_session <= pd.Timestamp(until)]
+        df = df[df.eligible_session <= until]
     df = df.sort_values("published_utc").tail(limit)[::-1]
     items = [dict(id=r.news_id, headline=r.headline, publisher=r.publisher, url=r.url,
                   published_utc=str(r.published_utc), eligible_session=str(pd.Timestamp(r.eligible_session).date()))
@@ -130,6 +155,7 @@ def news(ticker: str, until: str | None = None, limit: int = Query(20, ge=1, le=
 def forecast(ticker: str, date: str | None = None):
     """Out-of-sample 5-day forecast made at 17:00 on the session: return (LightGBM) and variance (pooled HAR)."""
     t = ticker_or_404(ticker)
+    date = session_date(date)
     fc = forecasts()
     fc = fc[fc.ticker == t]
     d = day_or_latest(fc.date, date)
@@ -148,12 +174,13 @@ def forecast(ticker: str, date: str | None = None):
 @app.get("/signals")
 def signals(date: str | None = None):
     """The Step 5 replay decision on or before `date`: signal per name (mean, sd, lower bound) and blocks."""
+    date = session_date(date)
     ok, recs = ledger(STEP5)
     decs = {pd.Timestamp(r["session"]): r for r in recs if r["kind"] == "decision"}
     r = decs[day_or_latest(decs, date)]
     return stamp(dict(decision=r["id"], session=r["session"], verified=ok, eligible=r["eligible"],
                       signal={k: dict(mean=v[0], sd=v[1], lower_bound=v[2]) for k, v in r["signal"].items()},
-                      no_buy=r["no_buy"], halt=r["halt"], model=r["model"]))
+                      no_buy=r["no_buy"], halt=r["halt"], model=r["model"], validation=replay_validation("step5")))
 
 
 @app.get("/agent-traces/{decision_id}")
@@ -163,7 +190,7 @@ def agent_trace(decision_id: str, policy: str = "fixed"):
     found = [r for r in recs if r.get("id") == decision_id or r.get("decision") == decision_id]
     if not found:
         raise HTTPException(404, f"{decision_id} is not in the {policy} ledger")
-    return stamp(dict(policy=policy, decision=decision_id, verified=ok, records=found))
+    return stamp(dict(policy=policy, decision=decision_id, verified=ok, records=found, validation=replay_validation(policy)))
 
 
 @app.get("/replay/{policy}")
@@ -186,7 +213,8 @@ def replay(policy: str):
              if r["kind"] == "fill"]
     header = next(r for r in recs if r["kind"] == "run")
     decisions = [r["id"] for r in recs if r["kind"] == "decision"]
-    return stamp(dict(policy=policy, verified=ok, header=header, decisions=decisions, nav=nav, fills=fills))
+    return stamp(dict(policy=policy, verified=ok, header=header, decisions=decisions, nav=nav, fills=fills,
+                      validation=replay_validation(policy)))
 
 
 @app.get("/model-versions")
@@ -216,7 +244,10 @@ def metrics():
         if path.exists():
             out[name] = json.loads(path.read_text())
     by_rung = REPORTS / "marl" / "by_rung.csv"
-    if by_rung.exists():
+    marl_status = out.get("gate_M0", {}).get("validation", {}).get("status")
+    if marl_status == "superseded_requires_recompute":
+        out["marl_status"] = "Archived MARL scores; corrected training and evaluation pending"
+    elif by_rung.exists():
         out["marl_2022"] = {k: {c: finite(v) for c, v in row.items()} for k, row in
                             pd.read_csv(by_rung, index_col=0).to_dict("index").items()}
     out["defaults"] = dict(return_model=RETURN_MODEL, variance_model=VOL_MODEL, policy="fixed (Step 5 rule)",

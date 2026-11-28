@@ -95,3 +95,16 @@ def test_one_failing_feed_does_not_stop_the_other(tmp_path, keys):
     report = poll(tmp_path, [], fail_sec=True)
     assert report["alpaca_news"] == {"new": 3}
     assert report["sec_filings"]["error"].startswith("HTTPStatusError")
+
+
+def test_duplicates_within_a_batch_and_across_restarts_are_stored_once(tmp_path):
+    path = tmp_path / "feed.jsonl"
+    first = {"id": "one", "headline": "first observed version"}
+    duplicate = {"id": "one", "headline": "another copy of the same ID"}
+    second = {"id": "two", "headline": "second story"}
+    store = ingest.Store(path)
+    assert store.add([first, duplicate, second, second]) == 2
+    assert lines(path) == [first, second]
+    before = path.read_bytes()
+    assert ingest.Store(path).add([duplicate, second]) == 0
+    assert path.read_bytes() == before

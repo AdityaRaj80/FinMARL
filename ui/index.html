@@ -86,7 +86,7 @@
     <div class="legend" id="legend"></div>
     <div id="chart"></div>
     <details><summary class="note">Table view</summary><div class="scroll"><table id="nav-table"></table></div></details>
-    <p class="note">Each line replays one policy through the paper engine; both ledgers are hash-verified. MAPPO is not the default: see reports/marl.md.</p>
+    <p class="note" id="nav-note">Each line shows an archived replay; both ledgers are hash-verified. MAPPO is not the default.</p>
   </section>
 
   <section class="wide">
@@ -96,6 +96,7 @@
 
   <section>
     <h2>Rungs on 2022 (Step 6)</h2>
+    <p class="note" id="rung-status"></p>
     <table id="rungs"></table>
   </section>
 
@@ -145,6 +146,9 @@ async function refreshPolicy() {
   const p = $("policy").value;
   $("pol-name").textContent = $("policy").selectedOptions[0].textContent;
   const [a, b] = await Promise.all([get("/replay/fixed"), get(`/replay/${p}`)]);
+  $("nav-note").textContent = [a, b].some(r => r.validation?.status === "superseded_requires_recompute")
+    ? "Archived replay: corrected training and evaluation are pending. Hash verification confirms the stored ledger, not the validity of its results."
+    : "Each line replays one policy through the paper engine; both ledgers are hash-verified. MAPPO is not the default.";
   drawNav([{ name: "Fixed rule", color: "var(--series-1)", pts: a.nav }, { name: $("policy").selectedOptions[0].textContent, color: "var(--series-2)", pts: b.nav }]);
   await refreshTrace();
 }
@@ -171,6 +175,7 @@ async function refreshTrace() {
 async function staticTables() {
   const m = await get("/metrics");
   const r = m.marl_2022 || {};
+  $("rung-status").textContent = m.marl_status || "";
   fill($("rungs"), ["Rung", "Sharpe", "Excess / yr", "Total cost / yr", "Avg gross"],
        Object.entries(r).map(([k, v]) => [k, num(v.sharpe, 2), pct(v.ann_excess, 1), pct(v.total_cost), pct(v.avg_gross, 0)]));
   const dflt = m.defaults, gm = m.gate_M0, ga = m.gate_A0;
@@ -178,7 +183,7 @@ async function staticTables() {
   fill($("versions"), ["Item", "Value"], [
     ["Return model", dflt.return_model], ["Variance model", dflt.variance_model], ["Trading policy", dflt.policy],
     ["Retraining", dflt.retraining],
-    ["Gate M0 (MARL)", gm ? `rule ${gm.passed ? "passed" : "failed"}; MAPPO not promoted` : "–"],
+    ["Gate M0 (MARL)", gm?.validation?.status === "superseded_requires_recompute" ? "Corrected evaluation pending; MAPPO not promoted" : gm ? `rule ${gm.passed ? "passed" : "failed"}; MAPPO not promoted` : "–"],
     ["Gate A0 (continual)", ga ? `rule ${ga.passed ? "passed" : "failed"}; yearly retraining kept` : "–"],
     ["Forecast folds", Object.entries(v.forecast_folds || {}).map(([y, f]) => `${y}: ${f.version}`).join(", ")],
     ["Volatility registry", v.volatility_registry ? `${v.volatility_registry.events.length} events, verified ${v.volatility_registry.verified ? "yes" : "NO"}` : "–"]]);
