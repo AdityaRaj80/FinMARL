@@ -413,3 +413,15 @@ Windows Credential Manager.
     identical.
 - **Files:** `src/aegis/continual.py`, `scripts/run_continual.py`, `tests/test_continual.py`,
   `reports/continual.md`, `reports/continual/`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Clean-clone check of `sussiboisource/continual`, then push
+
+- **Clean clone of `sussiboisource/continual` (`82895af`):** a fresh clone with `data/` linked in.
+  - The full suite passes: 259 passed, 0 skipped.
+  - `run_continual.py` inside the clone reproduced every registry and stored model in `data/continual/run/`
+    byte for byte (it stops on any mismatch).
+  - Its regenerated `reports/continual/` matches the committed files: `git status` in the clone was clean.
+  - The link was removed first, then the clone. `data/` is intact, and no `run.check` folder was left behind.
+- **Push:** `sussiboisource/continual` pushed to `origin` at the user's request. No PR yet. The branch sits on
+  top of `sussiboisource/marl` ([PR #3](https://github.com/AdityaRaj80/FinMARL/pull/3)).
+- **Files:** `docs/RUNBOOK.md`.
