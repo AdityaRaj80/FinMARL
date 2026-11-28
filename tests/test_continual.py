@@ -186,3 +186,126 @@ def test_no_training_on_a_day_with_incomplete_data(tmp_path):
     lifecycle(p, Policy("monthly", "monthly", min_tickers=2), "2016-07-01", "2017-12-29", reg)
     trained = {pd.Timestamp(r["trained_at"]) for r in reg.models().values()}
     assert not trained & set(pd.DatetimeIndex(gap))
+
+
+@pytest.mark.parametrize("retrain,first,last,resumed", [
+    ("yearly", "2017-01-02", "2017-01-06", "2017-01-09"),
+    ("yearly", "2017-01-02", "2017-02-03", "2017-02-06"),
+    ("monthly", "2016-08-01", "2016-08-04", "2016-08-05"),
+    ("monthly", "2016-08-01", "2016-09-02", "2016-09-05"),
+])
+def test_scheduled_training_waits_for_the_next_eligible_session(retrain, first, last, resumed, tmp_path):
+    p = market()
+    gap = p.date.between(first, last)
+    p = p[~(gap & p.ticker.ne("A"))]
+    reg = Registry(tmp_path / "scheduled.jsonl")
+    lifecycle(p, Policy(retrain, retrain, min_tickers=3), "2016-07-01", "2017-12-29", reg)
+    trained = [r["trained_at"] for r in reg.models().values()]
+    assert resumed in trained
+    assert not any(first <= d <= last for d in trained)
+    assert trained.count(resumed) == 1  # crossing another period does not replay missed retrains
+
+
+def test_initial_training_waits_and_leaves_earlier_forecasts_missing(tmp_path):
+    p = market()
+    p = p[~(p.date.between("2016-07-01", "2016-07-05") & p.ticker.ne("A"))]
+    reg = Registry(tmp_path / "initial.jsonl")
+    rows, events = lifecycle(p, Policy("never", "never", min_tickers=3), "2016-07-01", "2016-08-01", reg)
+    early = rows.date < pd.Timestamp("2016-07-06")
+    assert rows.loc[early, "model"].isna().all() and rows.loc[early, "pred"].isna().all()
+    assert rows.loc[~early, "model"].notna().all() and np.isfinite(rows.loc[~early, "pred"]).all()
+    assert events[0]["day"] == "2016-07-06" and events[0]["reason"] == "initial"
+    assert len(reg.models()) == 1
+
+
+def test_no_model_is_trained_when_every_decision_session_is_incomplete(tmp_path):
+    p = market()
+    p = p[~(p.date.ge("2016-07-01") & p.ticker.ne("A"))]
+    reg = Registry(tmp_path / "incomplete.jsonl")
+    rows, events = lifecycle(p, Policy("yearly", "yearly", min_tickers=3), "2016-07-01", "2017-12-29", reg)
+    assert rows.model.isna().all() and rows.pred.isna().all()
+    assert not events and not reg.models() and reg.champion() is None
+
+
+@pytest.mark.parametrize("gap", ["all_unknown", "partly_unknown", "nonfinite_outcome"])
+def test_unavailable_outcome_days_do_not_stop_later_drift_monitoring(gap, tmp_path):
+    p = market()
+    sel = p.date.eq(pd.Timestamp("2017-06-01"))
+    if gap == "partly_unknown":
+        sel &= p.ticker.eq("A")
+    if gap == "nonfinite_outcome":
+        p.loc[sel, "y_ret_5"] = np.nan
+    else:
+        p.loc[sel, LABEL_END] = pd.NaT
+        p.loc[sel, "y_rv_5"] = 1e12  # unavailable outcomes must not enter a shadow comparison
+    reg = Registry(tmp_path / "drift.jsonl")
+    rows, events = lifecycle(p, Policy("drift", "drift", **FAST), "2016-07-01", "2017-12-29", reg)
+    assert any(e["event"] == "alarm" and e["day"] > "2017-07-03" for e in events)
+    assert np.isfinite(rows.pred).all()
+
+
+def test_shadow_and_probation_use_only_complete_matured_sessions_across_gaps(tmp_path):
+    p = market(days=100)
+    dates = pd.DatetimeIndex(sorted(p.date.unique()))
+    start = dates[20]
+    p.loc[p.date.ge(start), "y_rv_5"] = .004
+    p.loc[p.date.ge(start), "y_ret_5"] = .2  # a persistent coverage alarm
+    policy = Policy("gap", "drift", min_tickers=3, cooldown=3, shadow=3, window=2, cusum_h=1e9)
+
+    class Constant:
+        def __init__(self, value, after=None):
+            self.value, self.after = value, after
+
+        def predict(self, frame):
+            values = np.full(len(frame), self.value)
+            if self.after is not None:
+                values[frame.date.ge(self.after)] *= .1
+            return values
+
+        def to_bytes(self):
+            return repr((self.value, self.after)).encode()
+
+    def run(frame, name):
+        fitted = {}
+
+        def fit(train, asof):
+            assert train[LABEL_END].notna().all() and train[LABEL_END].lt(asof).all()
+            model = Constant(.001) if not fitted else Constant(.004, asof + pd.offsets.BDay(12))
+            fitted[f"gap@{asof.date()}"] = model
+            return model
+
+        reg = Registry(tmp_path / f"{name}.jsonl")
+        lifecycle(frame, policy, start, dates[-1], reg, fit=fit)
+        return reg.records(), fitted
+
+    original, _ = run(p, "a")
+    first_shadow = next(r for r in original if r["kind"] == "model" and r["reason"].startswith("drift"))
+    first = dates.get_loc(pd.Timestamp(first_shadow["trained_at"]))
+    p.loc[p.date.eq(dates[first + 1]), LABEL_END] = pd.NaT
+    p.loc[p.date.eq(dates[first + 1]), "y_rv_5"] = 1e12
+    p.loc[p.date.eq(dates[first + 2]), LABEL_END] = dates[first + 15]  # known later, never early
+    with_gap, _ = run(p, "b")
+    promoted = next(r for r in with_gap if r["kind"] == "promote" and r["reason"] == "shadow")
+    probation_first = dates.get_loc(pd.Timestamp(promoted["at"]))
+    p.loc[p.date.eq(dates[probation_first + 1]), LABEL_END] = pd.NaT
+    p.loc[p.date.eq(dates[probation_first + 1]), "y_rv_5"] = 1e12
+    records, models = run(p, "c")
+    promoted = next(r for r in records if r["kind"] == "promote" and r["reason"] == "shadow")
+    rolled = next(r for r in records if r["kind"] == "rollback")
+
+    def complete_window(first_day, decision):
+        judged = []
+        for d, frame in p[p.date.ge(first_day) & p.date.lt(decision)].groupby("date"):
+            if (frame[LABEL_END].notna().all() and frame[LABEL_END].lt(decision).all()
+                    and np.isfinite(frame[["y_rv_5", "y_ret_5"]]).all().all()):
+                judged.append(d)
+        assert len(judged) >= policy.shadow
+        return p[p.date.isin(judged[:policy.shadow])]
+
+    shadow_frame = complete_window(pd.Timestamp(first_shadow["trained_at"]), pd.Timestamp(promoted["at"]))
+    assert not shadow_frame.date.eq(dates[first + 1]).any()
+    assert not shadow_frame.date.eq(dates[first + 2]).any()
+    np.testing.assert_allclose(promoted["qlike"], qlike_rows(shadow_frame.y_rv_5, models[promoted["model"]].predict(shadow_frame)).mean())
+    probation_frame = complete_window(pd.Timestamp(promoted["at"]), pd.Timestamp(rolled["at"]))
+    assert not probation_frame.date.eq(dates[probation_first + 1]).any()
+    np.testing.assert_allclose(rolled["qlike"], qlike_rows(probation_frame.y_rv_5, models[rolled["replaced"]].predict(probation_frame)).mean())

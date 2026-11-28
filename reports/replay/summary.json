@@ -34,5 +34,13 @@
   "cost_per_year": 0.0004571100706454836,
   "avg_invested": 0.9970395974651401
  },
- "cash_ann_return": 0.011422630280336188
+ "cash_ann_return": 0.011422630280336188,
+ "validation": {
+  "status": "superseded_requires_recompute",
+  "date": "2026-11-29",
+  "scope": "strategy and evidence-check results",
+  "reason": "Pre-trade checks previously skipped unchanged desired weights and accepted empty retrieval; historical strategy results do not validate the corrected evidence-gated rule.",
+  "original_values_retained": true,
+  "corrected_experiment_run": false
+ }
 }

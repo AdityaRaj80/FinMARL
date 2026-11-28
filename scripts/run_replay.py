@@ -80,6 +80,8 @@ def evidence_check(rag, ticker, session, issuer, holdout=False):
                              reason="pre-trade evidence check", holdout=holdout)
     except Exception as e:  # noqa: BLE001 - any failure is a fail-safe, logged with its type
         return [], [f"evidence retrieval failed: {type(e).__name__}"]
+    if not items:
+        return [], ["evidence missing: retrieval returned no items"]
     bad = []
     if any(i["flags"]["suspicious_instruction"] for i in items):
         bad.append("evidence contains instruction-like text")
@@ -89,7 +91,7 @@ def evidence_check(rag, ticker, session, issuer, holdout=False):
 
 
 def decide(fc, sessions, tickers, rf, rag, issuers, versions, holdout=False):
-    decisions, prev = [], pd.Series(0.0, index=tickers)
+    decisions = []
     for s in sessions[::EVERY]:
         day = fc[fc.date == s].set_index("ticker").reindex(tickers)
         rf_log = np.log1p(rf.rf_annual.get(s, np.nan) * 7 / 365)  # 5 sessions is about 7 calendar days, known at t
@@ -108,7 +110,10 @@ def decide(fc, sessions, tickers, rf, rag, issuers, versions, holdout=False):
         target = pd.Series(0.0, index=tickers)
         target[best.index] = 1 / TOP_K
         evidence = {}
-        for t in [t for t in tickers if target[t] > prev[t]]:  # names this decision would buy
+        # Requested targets do not establish holdings: earlier evidence may have
+        # blocked a buy, and market drift or turnover limits may leave a shortfall.
+        # Revalidate every positive target before allowing this decision to buy.
+        for t in [t for t in tickers if target[t] > 0]:
             evidence[t], bad = evidence_check(rag, t, s, issuers[t], holdout)
             if bad:
                 no_buy.setdefault(t, []).extend(bad)
@@ -117,7 +122,6 @@ def decide(fc, sessions, tickers, rf, rag, issuers, versions, holdout=False):
             model=versions.get(fold), signal={t: [round(float(r.mu), 8), round(float(r.sd), 8), round(float(r.lcb), 8)]
                                               for t, r in day.iterrows() if np.isfinite(r.mu)},
             eligible=int((day.lcb > 0).sum()), evidence=evidence)))
-        prev = target
     return decisions
 
 

@@ -153,4 +153,3 @@ class Bandit:
     def allocate(self, env, obs):
         q = np.where(alloc_mask(env), self.scores(env, obs), -np.inf)
         return to_target(env, q.argmax(1), q[:, UP] - q[:, HOLD])
-
