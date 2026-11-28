@@ -115,6 +115,25 @@ def flag_conflicts(items: list[dict]) -> None:
             seen.setdefault(key, []).append((it["chunk_id"], n["value"]))
 
 
+CONFIDENCE = {  # rule weights (docs/RAG.md §6); a ranking aid for agents, not a calibrated probability
+    "filing": 0.9, "wire": 0.5, "per_copy": 0.05, "copies_max": 0.1, "verified": 0.3, "contradicted": -0.3,
+    "conflict": -0.15, "hindsight": -0.1, "template": -0.05, "edited": -0.05,
+}
+
+
+def confidence(it: dict) -> float:
+    """How far an agent may lean on one evidence item, in [0, 1]. Instruction-like text gets 0."""
+    w, f = CONFIDENCE, it["flags"]
+    if f["suspicious_instruction"]:
+        return 0.0
+    c = w[it["source_class"]] + min(w["copies_max"], w["per_copy"] * (it["cluster_size"] - 1))
+    c += w.get(it.get("verification", {}).get("status"), 0.0)
+    if any(x.get("source_class") != "filing" for x in it["conflicts"]):  # the filing case is counted above
+        c += w["conflict"]
+    c += sum(w[k] for k in ("hindsight", "template", "edited") if f[k])
+    return round(min(1.0, max(0.0, c)), 2)
+
+
 def best_span(text: str, qterms: set[str], max_chars: int = 400) -> str:
     """The sentence sharing the most query terms (first one on ties)."""
     sents = re.split(r"(?<=[.!?])\s+", text)

@@ -10,8 +10,7 @@ import pandas as pd
 
 from .corpus import INJECTION, chunks, clean
 from .evidence import METRICS, close
-from .index import RAG, connect
-from .search import utc
+from .index import RAG, connect, utc
 
 FDB = RAG / "aegis_filings.duckdb"
 MAX_AGE = pd.Timedelta(days=100)  # older than a quarter is not this event's release

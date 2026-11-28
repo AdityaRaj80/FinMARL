@@ -9,6 +9,7 @@ from pathlib import Path
 
 import duckdb
 import numpy as np
+import pandas as pd
 import pyarrow as pa
 
 from aegis.data import ROOT
@@ -22,6 +23,11 @@ STOPWORDS = sorted(set("""a an and are as at be been but by for from has have he
 of on or our she so than that the their them then there these they this to was we were what when which who
 will with would you your not no do does did can could should may might also about after before over under
 up down out more most other some such only own same very just new said says""".split()))
+
+
+def utc(ts) -> pd.Timestamp:
+    ts = pd.Timestamp(ts)
+    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
 
 
 def connect(db: Path = DB, read_only: bool = False) -> duckdb.DuckDBPyConnection:

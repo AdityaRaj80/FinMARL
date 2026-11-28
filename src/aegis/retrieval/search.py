@@ -18,8 +18,9 @@ import numpy as np
 import pandas as pd
 
 from aegis.data import check_dev_cutoff, universe
-from .evidence import Ledger, best_span, flag_conflicts, numbers
-from .index import DB, MODEL, RAG, STOPWORDS, TOKEN_RE, connect
+from . import sec
+from .evidence import Ledger, best_span, confidence, flag_conflicts, numbers
+from .index import DB, MODEL, RAG, STOPWORDS, TOKEN_RE, connect, utc
 
 K1, B, RRF_K, POOL = 1.2, 0.75, 60, 100
 NY = "America/New_York"
@@ -31,6 +32,9 @@ VIEWS = {  # lookback, own-ticker relevance
     "analog": (None, ("headline", "lead")),
 }
 ANALOG_GAP = pd.Timedelta(days=30)
+# H10: sources cleared for this use in docs/DATA_RIGHTS.md (local, non-commercial research).
+# A new source is retrievable only once it has a row there and is added here.
+ALLOWED_SOURCES = ("alpaca", "fnspid")
 # Names that mark a sentence as being about the issuer (for number extraction). Tickers match case-sensitively.
 ALIASES = {
     "META": "meta|facebook", "NFLX": "netflix", "GOOGL": "alphabet|google", "AMZN": "amazon",
@@ -45,11 +49,6 @@ _STOP, _TOKEN = set(STOPWORDS), re.compile(TOKEN_RE)
 
 def terms(text: str) -> list[str]:
     return sorted({t for t in _TOKEN.findall(text.lower()) if len(t) >= 2 and t not in _STOP})
-
-
-def utc(ts) -> pd.Timestamp:
-    ts = pd.Timestamp(ts)
-    return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
 
 
 def name_pattern(ticker: str) -> re.Pattern:
@@ -68,7 +67,8 @@ class Retriever:
     """
 
     def __init__(self, db: Path = DB, cache: Path = RAG / "rag_cache.sqlite",
-                 ledger: Path | None = RAG / "ledger.jsonl", embedder=None, dense: bool = True):
+                 ledger: Path | None = RAG / "ledger.jsonl", embedder=None, dense: bool = True,
+                 filings: Path | None = sec.FDB):
         self.con = connect(db, read_only=True)
         self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
         self.cache.execute("pragma journal_mode=wal")
@@ -77,8 +77,15 @@ class Retriever:
         meta = dict(self.con.execute("select key, value from meta").fetchall())
         self.model = meta["embed_model"]
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0
-        # vectors are added after a build, so their count is part of the version
-        self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}|{self.n_vectors}"
+        # every filing check runs against `filings` (None or a missing file: items say "not_checked")
+        self.filings = Path(filings) if filings and Path(filings).exists() else None
+        filed = "none"
+        if self.filings:
+            fc = connect(self.filings, read_only=True)
+            filed = fc.execute("select value from meta where key = 'built_at'").fetchone()[0]
+            fc.close()
+        # vectors are added after a build, so their count is part of the version; so is the filings build
+        self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}|{self.n_vectors}|filings {filed}"
         self.ledger = Ledger(ledger) if ledger else None
         self._embedder = embedder  # tests pass a stub; otherwise loaded on first dense query
         u = universe()
@@ -102,16 +109,16 @@ class Retriever:
 
     def _candidates(self, ticker: str, cutoff: pd.Timestamp, view: str, cut: int):
         lookback, rel = VIEWS[view]
+        base = """select distinct c.cid from chunks c join doc_tickers t using (doc_id) join docs d using (doc_id)
+                  where c.cid <= ? and list_contains(?, d.source)"""  # H10 before any scoring, like H1
         if view == "analog":  # older events of any stock; nothing from the last ANALOG_GAP
-            sql = """select distinct c.cid from chunks c join doc_tickers t using (doc_id)
-                     where c.cid <= ? and c.available_at <= ? and list_contains(?, t.relevance)"""
-            params = [cut, cutoff - ANALOG_GAP, list(rel)]
+            sql = base + " and c.available_at <= ? and list_contains(?, t.relevance)"
+            params = [cut, list(ALLOWED_SOURCES), cutoff - ANALOG_GAP, list(rel)]
         else:
             peers = [p for p, s in self.sector.items() if s == self.sector[ticker] and p != ticker] if view == "market" else []
-            sql = """select distinct c.cid from chunks c join doc_tickers t using (doc_id)
-                     where c.cid <= ? and c.available_at > ?
+            sql = base + """ and c.available_at > ?
                        and ((t.ticker = ? and list_contains(?, t.relevance)) or list_contains(?, t.ticker))"""
-            params = [cut, cutoff - lookback, ticker, list(rel), peers]
+            params = [cut, list(ALLOWED_SOURCES), cutoff - lookback, ticker, list(rel), peers]
         return self.con.execute(sql, params).to_arrow_table()  # a table: .arrow() is a one-shot stream
 
     def _bm25(self, qterms: list[str], cut: int) -> pd.DataFrame:
@@ -160,6 +167,11 @@ class Retriever:
             n_cand = self.con.execute("select count(*) from cand").fetchone()[0]
             items = self._evidence(ticker, cutoff, view, qterms, rrf, k) if rrf else []
             self.con.unregister("cand")
+            if self.filings:  # the filing must also be available at the cutoff (H1)
+                sec.verify(items, ticker, cutoff, db=self.filings)
+            for it in items:
+                it.setdefault("verification", {"status": "not_checked"})
+                it["confidence"] = confidence(it)
             self.cache.execute("insert or ignore into results values (?, ?)", [key, json.dumps(items)])
             items = json.loads(json.dumps(items))  # a hit and a miss return exactly the same objects
         if self.ledger:
@@ -167,7 +179,8 @@ class Retriever:
                                 "view": view, "query": query, "k": k, "holdout": holdout, "corpus": self.version,
                                 "candidates": n_cand, "cached": n_cand is None,
                                 "latency_ms": round(1000 * (time.time() - t0)),
-                                "results": [[i["chunk_id"], i["score"]] for i in items]})
+                                "results": [[i["chunk_id"], i["score"], i["verification"]["status"], i["confidence"]]
+                                            for i in items]})
         return items
 
     def _evidence(self, ticker, cutoff, view, qterms, rrf, k) -> list[dict]:

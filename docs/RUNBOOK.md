@@ -149,3 +149,30 @@ The licensed data lives in `data/` (gitignored) and is never committed.
   - Body chunks can start mid-word because the overlap is cut by characters. Fixing that changes
     chunk text, and every affected body chunk would need re-embedding.
 - **Files:** `src/aegis/retrieval/{evidence,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — RAG: confidence, filing check in retrieve(), data-rights filter, status docs
+
+- **What / why:** the review items from `PROJECT_STATUS.md` §3.7 that were missing or different.
+  - **Confidence (`evidence.confidence`):** the spec lists confidence among the evidence fields. It's a rule-based
+    score in [0, 1] built from source, filing status, cluster copies, conflicts and flags
+    (weights in `evidence.CONFIDENCE`, explained in [RAG.md](RAG.md) §6). On 40 real events, verified items average
+    0.79, unverifiable 0.49 and contradicted 0.20. It ranks items; it isn't a calibrated probability.
+  - **Filing check inside `retrieve()`:** callers no longer have to remember `sec.verify`. It runs whenever
+    `data/rag/aegis_filings.duckdb` exists; `Retriever(filings=None)` turns it off and items say `not_checked`.
+    The filings build time is part of the cache key. Ledger results are now `[chunk_id, score, filing status, confidence]`.
+  - **Data rights (H10):** candidates are limited to `ALLOWED_SOURCES = ("alpaca", "fnspid")` before scoring. Both
+    current sources are allowed, so results don't change. `docs/DATA_RIGHTS.md` has new rows for the SEC release
+    text and the bge-base weights (MIT, revision `a5beb1e3…`), plus the allowlist rule.
+  - **Status:** `docs/PROJECT_STATUS.md` updates:
+    - the status table: R0 passed on its tests;
+    - the architecture diagram: RAG marked built;
+    - §2.9: the two deviations, general embeddings and no reranker;
+    - §3.7: an "As built" note;
+    - Step 4: marked done.
+  - **Refactor:** `utc()` moved from `search.py` to `index.py`, so `search` can import `sec` without a cycle.
+- **Commands:** none new.
+- **Verify:** `python -m pytest -q tests/test_retrieval.py` gives 33 passed. The new tests cover data rights and
+  the filing check with confidence inside `retrieve()`. The full suite has 137 passed and 1 failed: the same
+  missing `riskfree.parquet`. Ranking is unchanged, so the `eval` numbers still hold.
+- **Files:** `src/aegis/retrieval/{evidence,index,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`,
+  `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.

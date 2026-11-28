@@ -59,7 +59,7 @@ def build(tmp_path, rows, name="rag.duckdb"):
 
 def retriever(tmp_path, db, ledger=True):
     return Retriever(db=db, cache=tmp_path / f"{db.stem}_cache.sqlite",
-                     ledger=tmp_path / "ledger.jsonl" if ledger else None, embedder=StubEmbedder())
+                     ledger=tmp_path / "ledger.jsonl" if ledger else None, embedder=StubEmbedder(), filings=None)
 
 
 BASE = [
@@ -125,6 +125,28 @@ def test_prompt_injection_is_returned_only_as_flagged_data(tmp_path):
     hit = next(i for i in got if i["doc_id"] == "x1")
     assert hit["flags"]["suspicious_instruction"]
     assert not any(i["flags"]["suspicious_instruction"] for i in got if i["doc_id"] != "x1")
+    assert hit["confidence"] == 0.0
+
+
+def test_sources_without_rights_are_never_retrieved(tmp_path):
+    rows = BASE + [article("u1", "2022-01-04", "Apple EPS $1.20 beats unlicensed copy", source="scraped")]
+    got = retriever(tmp_path, build(tmp_path, rows)).retrieve("AAPL", at("2022-01-06"), "company", "Apple EPS beats", k=20)
+    assert "u1" not in ids(got) and "a2" in ids(got)
+
+
+def test_retrieve_checks_filings_and_scores_confidence(tmp_path):
+    f = pd.DataFrame({"ticker": ["AAPL"], "issuer": ["Apple"], "accession": ["0000320193-22-000006"],
+                      "accepted": [at("2022-01-04", 16)], "available_at": [at("2022-01-04")],
+                      "url": ["https://www.sec.gov/x"], "text": ["Quarterly earnings per diluted share of $1.20."]})
+    fdb = tmp_path / "filings.duckdb"
+    index.build(*sec.filing_docs(f), db=fdb, keep_body=True)
+    db = build(tmp_path, BASE + [article("c1", "2022-01-05", "Apple EPS $1.50 reported")])
+    r = Retriever(db=db, cache=tmp_path / "c.sqlite", ledger=tmp_path / "ledger.jsonl", embedder=StubEmbedder(), filings=fdb)
+    by = {i["doc_id"]: i for i in r.retrieve("AAPL", at("2022-01-06"), "company", "Apple EPS iPhone", k=10)}
+    assert by["a2"]["verification"]["status"] == "verified" and by["c1"]["verification"]["status"] == "contradicted"
+    assert by["a2"]["confidence"] > by["a1"]["confidence"] > by["c1"]["confidence"]
+    rec = json.loads((tmp_path / "ledger.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert {(x[0].split("#")[0], x[2]) for x in rec["results"]} >= {("a2", "verified"), ("c1", "contradicted")}
 
 
 def test_same_call_gives_identical_results(tmp_path, db):
@@ -249,7 +271,7 @@ def test_ledger_and_cache_are_shared_by_instances_and_processes(tmp_path, db):
 import sys; sys.path.insert(0, {str(index.ROOT / 'src')!r})
 from aegis.retrieval.search import Retriever
 r = Retriever(db={str(db)!r}, cache={str(tmp_path / f'{db.stem}_cache.sqlite')!r},
-              ledger={str(tmp_path / 'ledger.jsonl')!r}, dense=False)
+              ledger={str(tmp_path / 'ledger.jsonl')!r}, dense=False, filings=None)
 r.retrieve("AAPL", "2022-01-06 22:00Z", "company", "Apple supplier")
 """
     subprocess.run([sys.executable, "-c", child], check=True)  # while a and b keep their files open

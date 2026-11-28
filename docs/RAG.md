@@ -5,8 +5,8 @@
 ## 1. Contract
 
 `retrieve(ticker, cutoff, view, query, k=8, agent=None, reason=None)` returns ranked
-evidence that was **available at `cutoff`**, with citations, merged duplicates and flagged
-conflicts. The same inputs always give the same output, and results are cached by corpus
+evidence that was **available at `cutoff`**, with citations, merged duplicates, flagged
+conflicts, the SEC filing check and a `confidence` per item. The same inputs always give the same output, and results are cached by corpus
 version, so a replay costs a lookup. Every call is written to an append-only, hash-chained
 evidence ledger. Any number of Retrievers, in one process or several, may share the index,
 the cache and the ledger.
@@ -24,6 +24,7 @@ the cache and the ledger.
 | H7 | Article text is data. Instruction-like text is flagged and returned only as data. | status §3.7 |
 | H8 | Development calls refuse cutoffs after 2022-12-31 (`aegis.data.check_dev_cutoff`). The holdout must be asked for explicitly. | frozen 2023 test |
 | H9 | Tickers are checked against the universe and all SQL values are bound parameters. | agents choose the ticker |
+| H10 | Only sources cleared in `docs/DATA_RIGHTS.md` (`ALLOWED_SOURCES`: `alpaca`, `fnspid`) can be candidates, filtered before scoring like H1. | status §3.7 "data rights allowed" |
 
 ## 3. Corpus and chunks
 
@@ -51,14 +52,16 @@ rest are embedded here (`index embed`, resumable).
 ## 5. Retrieval
 
 ```
-candidates = view filter AND cid <= cutoff_cid                 H1
+candidates = view filter AND cid <= cutoff_cid AND source allowed   H1, H10
 keyword    = BM25 (k1 1.2, b 0.75), stats from cid <= cutoff     H2
 dense      = exact cosine, bge-base-en-v1.5
 fuse       = reciprocal rank fusion (k = 60) of top 100 + top 100
 collapse   = best chunk per article, then per story cluster (cluster size reported)
 guard      = raise if any result is after the cutoff
 evidence   = span, numbers, source, URL, times, flags, conflicts
-ledger     = hash-chained record of the call and its result ids
+filing     = SEC release check (sec.verify), when the filings index exists
+confidence = rule-based score per item (evidence.confidence)
+ledger     = hash-chained record of the call: ids, scores, filing status, confidence
 ```
 
 Results are stored in `data/rag/rag_cache.sqlite`, keyed by (index file, build time, model,
@@ -95,7 +98,19 @@ There's no reranker. In the earlier bake-off, the cross-encoder pulled every hyb
 - **Filing cross-check:** the latest SEC 8-K Item 2.02 release available at the cutoff, no older than 100 days.
   A reported value is `verified` if the release states that figure anywhere (EPS to the cent, ignoring sign since
   releases write "loss of $0.15"; revenue within 1%, including tables stated in millions), and `contradicted` if it
-  doesn't. Estimates, earlier periods and annual figures are `unverifiable`.
+  doesn't. Estimates, earlier periods and annual figures are `unverifiable`. `retrieve()` runs this check itself
+  whenever `data/rag/aegis_filings.duckdb` exists (`Retriever(filings=None)` turns it off; items then say
+  `not_checked`). The filings build time is part of the cache key.
+- **Confidence:** a rule-based score in [0, 1] that helps agents rank items. It isn't a calibrated probability.
+  It starts at 0.5 for a wire story or 0.9 for a filing. Then:
+  - +0.05 for each extra copy in the story's cluster, up to +0.1;
+  - +0.3 if the filing verifies a figure, −0.3 if it contradicts one;
+  - −0.15 for a conflict with another result;
+  - −0.1 for `hindsight`, and −0.05 each for `template` and `edited`;
+  - instruction-like text scores 0.
+
+  On 40 real events, verified items average 0.79, unverifiable 0.49 and contradicted 0.20.
+  The weights are in `evidence.CONFIDENCE`.
 - **Citations:** `validate_citations(claims, result)` accepts a claim only if:
   - every cited chunk is in that call's result;
   - every quoted span appears verbatim in the cited chunk;
@@ -117,6 +132,8 @@ There's no reranker. In the earlier bake-off, the cross-encoder pulled every hyb
 | Conflicts | A planted contradicting EPS is flagged; an estimate is not. |
 | Real sentences | 15 wire sentences that raised false conflicts before: only the quarter's reported figures count. |
 | Filing figures | Figures are found in release prose and in tables stated in millions. |
+| Data rights | An article from a source outside the allowlist is never returned. |
+| Filing check in `retrieve()` | Items come back `verified` or `contradicted`, a verified item outranks plain and contradicted ones on confidence, and the ledger records both. |
 | Shared ledger and cache | Two Retrievers and a second process write one valid chain, and a repeated call is served from the cache. |
 | Filing check | A wrong EPS is `contradicted` and the right one `verified`; a filing is never used before its decision. |
 | Citations | A cited id missing from the result, an invented quote or an invented number is rejected. |

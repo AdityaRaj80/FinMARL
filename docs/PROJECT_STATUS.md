@@ -10,7 +10,7 @@ AEGIS (Adaptive Evidence-Gated Intelligence System) is an applied AI/ML portfoli
 
 All trading is paper trading. There are no broker connections, leverage or short positions.
 
-**Where we are:** the data foundation, price-only baselines, deep-forecaster comparison, calibration implementation and first news experiments are finished. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md).
+**Where we are:** the data foundation, price-only baselines, deep-forecaster comparison, calibration implementation and first news experiments are finished. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md). The point-in-time RAG (Step 4) is built and passes gate R0 on its tests; see [RAG.md](RAG.md).
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -28,7 +28,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Price-only baselines | B0 | **Done** | [baselines.md](../reports/baselines.md) |
 | Main forecaster | B0 | **Compared; calibration evaluated, coverage imperfect**; TFT is not promoted | [forecasters.md](../reports/forecasters.md) |
 | News value | N0 | **Primary late-fusion experiment failed**; simpler count/event features remain exploratory | [news.md](../reports/news.md) |
-| RAG reliability | R0 | Not started | — |
+| RAG reliability | R0 | **Passed on its tests** (33 gate tests; real-data conflict check on 40 events) | [RAG.md](RAG.md) |
 | MARL value | M0 | Not started | — |
 | Continual learning | A0 | Not started | — |
 | Public release | D0 | Not started | — |
@@ -183,6 +183,8 @@ Every canonical earnings-result headline that names its issuer was matched to th
 | Splits | Train to 2020, test 2022–23 | Train to 2021, val 2022, test 2023, external 2024–26 | Alpaca allows more history and a longer later check |
 | Main benchmark | One of several | Equal-weight universe first | Judges allocation skill, not stock selection |
 | GDELT and paid news APIs | Candidates | Not needed so far | Alpaca covers both history and live use |
+| RAG embeddings | Finance embeddings | General `BAAI/bge-base-en-v1.5` | Won the earlier retrieval bake-off on 2016–2022 earnings events |
+| RAG reranker | Cross-encoder reranker | None | In the bake-off it pulled every hybrid back to the same score |
 | GPU | Rented 24 GB | Local RTX 5060 (8 GB) first; rent only if a measured need appears | Cuts cost |
 
 No paid data or compute has been bought so far.
@@ -223,7 +225,7 @@ The 2026-11-28 work repaired input paths, ticker/alias defaults and source hashe
 
 ## 3. Detailed architecture
 
-This section includes both implemented components and the target design. The status table and linked experiment reports identify what has actually been tested. Price features, forecasting, calibration and the first late-fusion news variant exist; RAG, MARL, continual learning and serving remain planned. Agent details, thresholds and hyperparameters below are starting points and may change based on the gates.
+This section includes both implemented components and the target design. The status table and linked experiment reports identify what has actually been tested. Price features, forecasting, calibration, the first late-fusion news variant and the point-in-time RAG exist; MARL, continual learning and serving remain planned. Agent details, thresholds and hyperparameters below are starting points and may change based on the gates.
 
 ### 3.1 Design rules
 
@@ -258,7 +260,7 @@ This section includes both implemented components and the target design. The sta
             |                                        |
             |                                        v
             |                      +---------------------------------+
-            |                      | 4. POINT-IN-TIME RAG     [PLAN] |
+            |                      | 4. POINT-IN-TIME RAG    [BUILT] |
             |                      | hybrid search, evidence ledger, |
             |                      | citations, conflict detection   |
             |                      +---------------------------------+
@@ -399,6 +401,16 @@ The filter runs before scoring, so a future document can't enter the results at 
 - duplicate stories handled;
 - contradictions detected;
 - prompt-injection tests passed.
+
+**As built** (`src/aegis/retrieval/`, design in [RAG.md](RAG.md), results in [RUNBOOK.md](RUNBOOK.md)):
+- **Differences from the sketch above:** general `bge-base` embeddings and no reranker (see §2.9). The three views
+  are four: `company`, `event`, `analog`, plus `market` for sector peers. A data-rights allowlist
+  (rule H10, [DATA_RIGHTS.md](DATA_RIGHTS.md)) runs before scoring, like the time filter.
+- **Evidence fields:** each item carries source, URL, times, span, extracted numbers, conflicts, the SEC 8-K
+  filing check (`verified` / `contradicted` / `unverifiable`) and a rule-based `confidence`.
+- **Ledger:** every call is written to a hash-chained ledger, and results are cached for exact, fast replays.
+- **Results:** on 286 earnings events from 2016–2022, hybrid search reaches MRR 0.807, against 0.750 for keyword
+  search alone. On 40 real events (258 results), 4 results carry a conflict flag and 1 is contradicted by the filing.
 
 ### 3.8 MARL decision layer
 
@@ -571,13 +583,14 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 
 **Result:** FinBERT late fusion and the impact head worsen forecasts. LightGBM has a small news-feature improvement, but count/event features without FinBERT sentiment match it. No model or strategy is promoted. This tests a frozen encoder with a linear fusion head; end-to-end news-conditioned TFT retraining has not been run. [News report](../reports/news.md).
 
-### Step 4: RAG (gate R0)
+### Step 4: RAG (gate R0): done
 
-1. Build the evidence ledger and hybrid index.
-2. Add structured citations and conflict detection.
-3. Run the future-document, duplicate and prompt-injection tests.
+1. Done: build the evidence ledger and hybrid index.
+2. Done: add structured citations and conflict detection.
+3. Done: run the future-document, duplicate and prompt-injection tests.
 
-**Done when:** all reliability tests pass.
+**Done when:** all reliability tests pass. All 33 tests in `tests/test_retrieval.py` pass. One known gap
+remains: a figure from an earlier quarter, quoted as background, still counts as reported.
 
 ### Step 5: Risk rules and paper ledger
 
