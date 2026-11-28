@@ -112,6 +112,51 @@ def test_missing_risk_free_halts_buying_and_earns_zero():
     assert (res.weights["A"] == 0).all()
 
 
+@pytest.mark.parametrize("price", [0., -1., np.nan, np.inf, -np.inf])
+def test_invalid_open_prices_are_rejected_before_simulation(price):
+    opens, rf = market(10)
+    opens.iloc[0, 0] = price
+    with pytest.raises(ValueError, match="opens must be finite and positive"):
+        run([Decision(opens.index[0], pd.Series({"A": .1}))], opens, rf, SECTOR)
+
+
+@pytest.mark.parametrize("cost", [np.nan, np.inf, -np.inf, 4.9, 10000.])
+def test_invalid_costs_cannot_evade_the_cost_floor_or_destroy_nav(cost):
+    opens, rf = market(10)
+    with pytest.raises(ValueError, match="cost must be finite"):
+        run([Decision(opens.index[0], pd.Series({"A": .1}))], opens, rf, SECTOR, cost_bps=cost)
+
+
+@pytest.mark.parametrize("rate", [np.inf, -np.inf, -1., -1.1])
+def test_invalid_risk_free_growth_is_rejected(rate):
+    opens, rf = market(10)
+    rf.iloc[0] = rate
+    with pytest.raises(ValueError, match="risk-free period returns"):
+        run([], opens, rf, SECTOR)
+
+
+@pytest.mark.parametrize("field", ["nav", "weights", "turnover", "costs", "returns"])
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_nonfinite_engine_outputs_fail_before_a_ledger_is_written(monkeypatch, tmp_path, field, value):
+    import aegis.paper as paper
+
+    opens, rf = market(10)
+    bad = simulate(pd.DataFrame(0., index=opens.index, columns=opens.columns), opens, rf)
+    array = getattr(bad, field)
+    if field == "weights":
+        array.iloc[1, 0] = value
+    elif field == "returns":
+        array.iloc[0] = value
+        monkeypatch.setattr(type(bad), "returns", property(lambda self: array))
+    else:
+        array.iloc[1] = value
+    monkeypatch.setattr(paper, "simulate", lambda *args, **kwargs: bad)
+    ledger = tmp_path / "must_not_exist.jsonl"
+    with pytest.raises(LimitBreach, match="non-finite simulation result"):
+        run([], opens, rf, SECTOR, ledger=ledger)
+    assert not ledger.exists()
+
+
 def test_no_signal_earns_exactly_cash():
     opens, rf = market()
     res = run([Decision(s, pd.Series(0.0, index=list(SECTOR))) for s in opens.index[::5]], opens, rf, SECTOR)
