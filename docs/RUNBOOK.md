@@ -198,3 +198,31 @@ The licensed data lives in `data/` (gitignored) and is never committed.
 - **Still missing locally:** `data/processed/baseline_oos.parquet`. It's an output of
   `python scripts/run_baselines.py`, and no test needs it.
 - **Files:** `docs/RUNBOOK.md`. The data files are gitignored.
+
+### 2026-11-28 — Pre-push test of `feat/rag`; fixed a cache start-up race
+
+- **What / why:** a full check of the branch before pushing. It found one bug.
+  - **Bug:** when several processes created a new cache at the same moment, one crashed with
+    `sqlite3.OperationalError: database is locked`. SQLite's switch to WAL mode can fail at once, without waiting
+    for its timeout. `Retriever` now retries the cache setup for up to 10 s. A new test starts 4 processes together
+    on a fresh cache and ledger: all exit 0 and write one valid 12-record chain.
+- **Checks run:**
+  - **Clean clone:** a fresh `git clone --branch feat/rag`, with `data/` linked in, passes the full suite
+    (138 tests before this fix). So the committed files are complete and nothing depends on uncommitted local
+    files. Every package the RAG code imports is pinned in the requirements files.
+  - **End-to-end on the real index** (scratch script; it writes only to `D:\Projects\finmarl-cache\tmp\e2e`):
+    - **Point-in-time:** 80 calls across all four views and random 2016–2022 cutoffs, dense search on, returned
+      533 results. 0 were available after the cutoff, 0 used a filing from after the cutoff, and 0 came from a
+      source outside the allowlist.
+    - **Speed:** 1.5–2.5 s per cold call and about 0.02 s cached.
+    - **Determinism:** the same 12 calls in two separate processes, each with its own fresh cache, gave identical
+      ids, scores, confidence and filing status.
+    - **Concurrent writes:** 3 processes × 20 calls on one ledger and one cache gave 60 records and a valid chain.
+    - **Holdout:** a 2023 cutoff raises `DevelopmentOnlyError` unless `holdout=True`.
+    - **Citations:** all 8 spans cited verbatim are valid, and a forged EPS figure is rejected.
+    - **Prompt injection:** the one instruction-like article in 2016–2022 comes back flagged, with confidence 0.
+      The other 5 flagged articles are 2023–2024 AI news that mentions "system prompts".
+  - **`eval --limit 300`:** rerun with the final code. It's identical to the first run: hybrid MRR 0.807,
+    nDCG@8 0.750; keyword MRR 0.750, nDCG@8 0.705.
+- **Verify:** `python -m pytest -q` gives 139 passed. `tests/test_retrieval.py` alone gives 34 passed.
+- **Files:** `src/aegis/retrieval/search.py`, `tests/test_retrieval.py`, `docs/RUNBOOK.md`.

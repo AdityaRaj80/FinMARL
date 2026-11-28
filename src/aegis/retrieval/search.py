@@ -71,9 +71,16 @@ class Retriever:
                  filings: Path | None = sec.FDB):
         self.con = connect(db, read_only=True)
         self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
-        self.cache.execute("pragma journal_mode=wal")
-        self.cache.execute("create table if not exists qvec (qh text, model text, vec blob, primary key (qh, model))")
-        self.cache.execute("create table if not exists results (key text primary key, items text)")
+        for attempt in range(200):  # switching to WAL can fail at once, without waiting, while another process sets up
+            try:
+                self.cache.execute("pragma journal_mode=wal")
+                self.cache.execute("create table if not exists qvec (qh text, model text, vec blob, primary key (qh, model))")
+                self.cache.execute("create table if not exists results (key text primary key, items text)")
+                break
+            except sqlite3.OperationalError:
+                if attempt == 199:
+                    raise
+                time.sleep(0.05)
         meta = dict(self.con.execute("select key, value from meta").fetchall())
         self.model = meta["embed_model"]
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0

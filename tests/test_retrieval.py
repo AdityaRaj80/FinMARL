@@ -282,6 +282,22 @@ r.retrieve("AAPL", "2022-01-06 22:00Z", "company", "Apple supplier")
     assert recs[3]["results"] == recs[0]["results"]
 
 
+def test_processes_starting_together_share_a_new_cache_and_ledger(tmp_path, db):
+    child = f"""
+import sys; sys.path.insert(0, {str(index.ROOT / 'src')!r})
+from aegis.retrieval.search import Retriever
+r = Retriever(db={str(db)!r}, cache={str(tmp_path / 'new.sqlite')!r}, ledger={str(tmp_path / 'new.jsonl')!r},
+              dense=False, filings=None)
+for q in ("Apple EPS", "Apple iPhone", "Apple supplier"):
+    r.retrieve("AAPL", "2022-01-06 22:00Z", "company", q)
+"""
+    procs = [subprocess.Popen([sys.executable, "-c", child], stderr=subprocess.PIPE, text=True) for _ in range(4)]
+    errors = [p.communicate()[1] for p in procs]
+    assert all(p.returncode == 0 for p in procs), errors
+    lines = (tmp_path / "new.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 12 and verify_ledger(tmp_path / "new.jsonl")
+
+
 def test_holdout_needs_an_explicit_request(tmp_path, db):
     r = retriever(tmp_path, db)
     with pytest.raises(DevelopmentOnlyError):
