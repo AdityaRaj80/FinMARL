@@ -360,3 +360,17 @@ Windows Credential Manager.
 - **Files:** `scripts/build_marl_inputs.py`, `scripts/run_marl.py`, `src/aegis/marl/`, `tests/test_marl.py`,
   `tests/fixtures/marl_replay.json`, `reports/marl.md`, `reports/marl/`, `docs/PROJECT_STATUS.md`,
   `docs/RUNBOOK.md`.
+
+### 2026-11-28 — Clean-clone check of `sussiboisource/marl`, then push
+
+- **Clean clone of `sussiboisource/marl` (`2533ae0`):** a fresh clone with `data/` linked in.
+  - The full suite passes: 246 passed, 0 skipped. The fixtures test ran: 900 decision records reproduced from
+    the clone's code.
+  - `run_marl.py --eval` inside the clone reproduced all 38 existing ledgers byte for byte (it stops on any
+    mismatch).
+  - Its regenerated `reports/marl/`, `gate.json` and `tests/fixtures/marl_replay.json` match the committed
+    files: `git status` in the clone was clean.
+  - The link was removed first, then the clone. `data/marl/` is intact: 17 model files and the run ledgers.
+- **Push:** `sussiboisource/marl` pushed to `origin` at the user's request. No PR yet. The branch sits on top
+  of `sussiboisource/rag-paper-trading` ([PR #2](https://github.com/AdityaRaj80/FinMARL/pull/2)).
+- **Files:** `docs/RUNBOOK.md`.
