@@ -1,5 +1,7 @@
 # Paper-trading replay, 2019–2022 — 2026-11-28
 
+**Review correction — 2026-11-29:** The historical strategy and evidence-check figures below are superseded. Pre-trade validation skipped unchanged desired weights and accepted empty retrieval; both are now fixed and regression-tested. Corrected replay results have not been regenerated because the original local RAG/ledger artifacts are absent. These archived figures do not validate the corrected strategy. See [PR fixes](pr_fixes.md).
+
 Status Step 5. This is a full historical replay of the development folds through the paper-trading engine:
 news, then forecast, then evidence check, signal, hard limits and fail-safes, then the paper trade and the
 decision ledger. Nothing from 2023 onward is read. **This replay tests the machinery. It doesn't promote a

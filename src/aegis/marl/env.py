@@ -69,8 +69,28 @@ class Market:
     def years(self):
         return self.sessions[self.dec].year.to_numpy()
 
+    def outcome_end(self, k):
+        """Session index of the final open used to realize decision k's reward."""
+        return int(self.dec[k + 1]) if k + 1 < len(self.dec) else len(self.sessions) - 1
+
     def window(self, year_from, year_to):
-        k = np.flatnonzero((self.years >= year_from) & (self.years <= year_to))
+        """A contiguous range of decisions whose entire realized outcomes are in the years.
+
+        A December decision can realize its reward at a January open. Drop that
+        decision rather than training or evaluating on prices beyond the cutoff.
+        The final archive decision uses the last available session as its end;
+        a decision at that session itself has no realizable outcome.
+        """
+        if year_from > year_to:
+            raise ValueError("window start year must not exceed its end year")
+        end = np.array([self.outcome_end(i) for i in range(len(self.dec))], dtype=int)
+        ends_in_range = self.sessions[end].year.to_numpy() <= year_to
+        k = np.flatnonzero((self.years >= year_from) & (self.years <= year_to)
+                           & ends_in_range & (end > self.dec))
+        if not len(k):
+            raise ValueError(f"no complete decision outcomes in {year_from}-{year_to}")
+        if len(k) > 1 and not np.all(np.diff(k) == 1):
+            raise ValueError("decision outcomes must form a contiguous window")
         return int(k[0]), len(k)
 
     @classmethod
@@ -242,7 +262,7 @@ class Env:
                                            record=dict(evidence=evidence, checks=int(self.granted.sum()),
                                                        throttled=int(self.throttled.sum()))))
         goal = w
-        s0, s1 = m.dec[k], (m.dec[k + 1] if k + 1 < len(m.dec) else len(m.sessions) - 1)
+        s0, s1 = m.dec[k], m.outcome_end(k)
         nav0, dd0, cost, rf_log = self.nav, 1 - self.nav / self.peak, 0.0, 0.0
         for i in range(s0, s1):  # the body of aegis.backtest.simulate, one session at a time
             growth = m.opens[i + 1] / m.opens[i]
@@ -282,6 +302,6 @@ class Env:
     def frames(self):
         """opens, rf and decisions for replaying this episode through aegis.paper.run."""
         m = self.m
-        s0, s1 = m.dec[self.k0], (m.dec[self.end] if self.end < len(m.dec) else len(m.sessions) - 1)
+        s0, s1 = m.dec[self.k0], m.outcome_end(self.end - 1)
         idx = m.sessions[s0:s1 + 1]
         return (pd.DataFrame(m.opens[s0:s1 + 1], idx, m.tickers), pd.Series(m.rf[s0:s1 + 1], idx), self.decisions)

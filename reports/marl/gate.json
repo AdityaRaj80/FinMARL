@@ -1,6 +1,6 @@
 {
  "gate": "M0",
- "passed": true,
+ "passed": null,
  "stronger_simple_rung": "heuristic",
  "test_period": [
   2022,
@@ -108,5 +108,16 @@
   }
  },
  "frozen_test_read": false,
- "default": "MAPPO"
+ "default": "fixed",
+ "previous_passed": true,
+ "previous_default": "MAPPO",
+ "promotion_allowed": false,
+ "validation": {
+  "status": "superseded_requires_recompute",
+  "date": "2026-11-29",
+  "scope": "MARL training and policy comparisons",
+  "reason": "Training windows included outcomes extending into 2022. Legacy trained artifacts are not accepted by the corrected training protocol.",
+  "original_values_retained": true,
+  "corrected_experiment_run": false
+ }
 }

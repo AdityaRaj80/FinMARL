@@ -72,10 +72,24 @@ def check(res, opens, rf, no_buy, sector):
     """Recompute each session's pre-trade weights and confirm the trade stayed inside every limit."""
     px = opens.to_numpy(float)
     held = res.weights.to_numpy(float)
+    nav = res.nav.to_numpy(float)
+    costs = res.costs.to_numpy(float)
+    turnover = res.turnover.to_numpy(float)
+    returns = res.returns.to_numpy(float)
+    if not all(np.isfinite(a).all() for a in (held, nav, costs, turnover, returns)):
+        raise LimitBreach("non-finite simulation result")
+    if (nav <= 0).any() or (costs < 0).any() or (costs >= 1).any() or (turnover < 0).any():
+        raise LimitBreach("invalid NAV, cost or turnover in simulation result")
+    rates = rf.to_numpy(float)
+    if (not np.isfinite(px).all() or (px <= 0).any()
+            or not np.isfinite(rates).all() or (rates <= -1).any()):
+        raise LimitBreach("invalid price or risk-free input to simulation check")
     prev, post = held[:-1], held[1:]
     growth = px[1:] / px[:-1]
-    value = (prev * growth).sum(1) + (1 - prev.sum(1)) * (1 + rf.to_numpy(float)[:-1])
+    value = (prev * growth).sum(1) + (1 - prev.sum(1)) * (1 + rates[:-1])
     pre = prev * growth / value[:, None]
+    if not np.isfinite(pre).all() or not np.isfinite(value).all() or (value <= 0).any():
+        raise LimitBreach("invalid pre-trade valuation")
     groups = pd.Series(sector).reindex(opens.columns).to_numpy()
     sectors = [groups == s for s in pd.unique(groups)]
     problems = []
@@ -109,10 +123,11 @@ def run(decisions, opens, rf_period, sector, cost_bps=LIMITS.min_cost_bps, halts
 
     ledger: a new, empty file. The log of a run is written once, in event order, and never appended to.
     """
-    if cost_bps < LIMITS.min_cost_bps:
-        raise ValueError(f"cost {cost_bps} bps is below the {LIMITS.min_cost_bps} bps floor")
-    if not np.isfinite(opens.to_numpy(float)).all():
-        raise ValueError("opens have gaps; stale prices must be caught before a decision, not inside the engine")
+    if not np.isfinite(cost_bps) or not LIMITS.min_cost_bps <= cost_bps < 1e4:
+        raise ValueError(f"cost must be finite, at least {LIMITS.min_cost_bps} bps and below 10000 bps")
+    px = opens.to_numpy(float)
+    if not np.isfinite(px).all() or (px <= 0).any():
+        raise ValueError("opens must be finite and positive; catch stale prices before a decision")
     idx, tickers = opens.index, list(opens.columns)
     sector = {t: sector[t] for t in tickers if t in sector}
     halts = {pd.Timestamp(k): list(v) for k, v in (halts or {}).items()}
@@ -120,6 +135,8 @@ def run(decisions, opens, rf_period, sector, cost_bps=LIMITS.min_cost_bps, halts
     for s in idx[rf.isna().to_numpy()]:
         halts.setdefault(s, []).append("risk-free rate missing; cash earns 0")
     rf = rf.fillna(0.0)
+    if not np.isfinite(rf.to_numpy(float)).all() or (rf <= -1).any():
+        raise ValueError("risk-free period returns must be finite and greater than -1")
 
     sessions = [pd.Timestamp(d.session) for d in decisions]
     if sorted(set(sessions)) != sessions or not set(sessions) <= set(idx):

@@ -1,5 +1,7 @@
 # MARL decision layer: gate M0 (status Step 6)
 
+**Review correction — 2026-11-29:** The training window included outcomes crossing into the 2022 evaluation year. The boundary is now purged and legacy trained artifacts are rejected. The comparisons below are archived, not a valid held-out assessment of the corrected implementation; gate M0 is pending and MAPPO remains unpromoted. Corrected training/evaluation has not run. See [PR fixes](pr_fixes.md).
+
 **Verdict.** Gate M0 **passes on the letter of the pre-declared rule**, but the pass doesn't show that MAPPO
 coordinates better. It holds far less than the fixed rule (12% gross against 66%), so it trades and checks
 less, and the rule rewards that lower cost. A diagnostic run outside the gate shows the cost leg can be met
