@@ -371,6 +371,9 @@ Windows Credential Manager.
   - Its regenerated `reports/marl/`, `gate.json` and `tests/fixtures/marl_replay.json` match the committed
     files: `git status` in the clone was clean.
   - The link was removed first, then the clone. `data/marl/` is intact: 17 model files and the run ledgers.
-- **Push:** `sussiboisource/marl` pushed to `origin` at the user's request. No PR yet. The branch sits on top
-  of `sussiboisource/rag-paper-trading` ([PR #2](https://github.com/AdityaRaj80/FinMARL/pull/2)).
+- **Push:** `sussiboisource/marl` pushed to `origin` at the user's request.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/3, `sussiboisource/marl` into
+  `sussiboisource/rag-paper-trading` (the PR #2 branch), so its diff is Step 6 only: 15 files. It is ready for
+  review, not a draft, and GitHub reports it mergeable. Merge PR #2 first; GitHub then retargets PR #3 onto
+  `main` if the PR #2 branch is deleted on merge.
 - **Files:** `docs/RUNBOOK.md`.
