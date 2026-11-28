@@ -39,8 +39,8 @@ strategy:** the signal here loses to equal weight under the same limits.
 - **Fail-safes:** 34 buys were blocked because the evidence was contradicted by the SEC filing. No halts fired:
   data, news and models were present on every decision day.
 - **Ledger:** 1,213 records (1 run, 202 decisions, 809 fills, 201 outcomes), and the chain is valid.
-- **Determinism:** a second run into a separate file produced a byte-identical ledger, sha256 `9fdf180a…4c62d89`,
-  and an identical summary. The second run read retrieval results from the cache; RAG's own tests cover fresh
+- **Determinism:** two runs from commit `dfb009f`, each into its own file, produced byte-identical ledgers
+  (sha256 `951e3e06…a608984c6`) and identical summaries. The second run read retrieval results from the cache; RAG's own tests cover fresh
   results across processes.
 
 The weekly top-8 rotation trades too much: 38× turnover a year costs 1.9% a year at 5 bps. A real strategy

@@ -13,8 +13,8 @@
  "ledger": {
   "records": 1213,
   "valid": true,
-  "last_hash": "12e6ff31c8de14b08f5285f19f0d97c42b77f191a17722be2b8bfebcb8b4be14",
-  "sha256": "9fdf180a9a193e5d72ae2d158954c5e721c091262fbc792abb6c089fb4c62d89"
+  "last_hash": "8f96fe9b9b896603cda1f37b21894ed0535ffccf23666808a3185cb1fc2e935a",
+  "sha256": "951e3e065e547a5ad87ecf54dbb9da77800770474fe1265576755abe608984c6"
  },
  "replay": {
   "ann_return": 0.05618775775468521,

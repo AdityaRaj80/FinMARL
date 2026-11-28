@@ -261,9 +261,15 @@ The licensed data lives in `data/` (gitignored) and is never committed.
       a breaching target, a missing risk-free rate, no signal earning exactly cash, a match to `simulate`, a
       byte-identical ledger, event order, edit detection and outcome chaining.
     - Mutation check: switching off `no_buy`, the turnover cap or breach halts each makes a test fail.
-  - **Replay:** the first run took about 25 minutes. A second run took 38 s, and its ledger is byte-identical,
-    sha256 `9fdf180a9a193e5d72ae2d158954c5e721c091262fbc792abb6c089fb4c62d89`. Its summary is identical too. In
-    the ledger, the latest session anywhere is 2022-12-30.
+  - **Replay:** the first run took about 25 minutes, and repeats take about 40 s from the RAG cache. In the
+    ledger, the latest session anywhere is 2022-12-30.
+  - **Byte-identical check:** two runs from commit `dfb009f` gave identical ledgers, sha256
+    `951e3e065e547a5ad87ecf54dbb9da77800770474fe1265576755abe608984c6`, and identical summaries.
+    - **Bug found and fixed:** the header's uncommitted-changes flag first looked at the whole repository. Run 1
+      rewrote the tracked `reports/replay/summary.json`, so run 2 logged a different flag and a different ledger.
+      The flag, now `code_changes`, looks only at the inputs: `src`, `scripts`, `configs` and the requirements
+      files.
+- **Commits:** `e06b280`, `dfb009f`, then the report hashes.
 - **Files:** `src/aegis/paper.py`, `src/aegis/backtest.py`, `src/aegis/retrieval/evidence.py`,
   `scripts/run_replay.py`, `tests/test_paper.py`, `reports/replay.md`, `reports/replay/`,
   `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
