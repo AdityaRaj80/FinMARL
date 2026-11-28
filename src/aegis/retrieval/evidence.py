@@ -227,6 +227,18 @@ class Ledger:
                 f.write(json.dumps(rec, sort_keys=True, default=str) + "\n")
         return rec
 
+    def extend(self, recs) -> None:
+        """Append many records under one lock, chained in order."""
+        with _exclusive(self.lock):
+            last = self._last()
+            seq, prev = (last["seq"] + 1, last["hash"]) if last else (0, "0" * 64)
+            with open(self.path, "a", encoding="utf-8") as f:
+                for rec in recs:
+                    rec = {**rec, "seq": seq, "prev": prev}
+                    rec["hash"] = prev = self._hash(rec)
+                    f.write(json.dumps(rec, sort_keys=True, default=str) + "\n")
+                    seq += 1
+
 
 def verify_ledger(path: Path) -> bool:
     prev = "0" * 64

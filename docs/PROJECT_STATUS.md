@@ -29,6 +29,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Main forecaster | B0 | **Compared; calibration evaluated, coverage imperfect**; TFT is not promoted | [forecasters.md](../reports/forecasters.md) |
 | News value | N0 | **Primary late-fusion experiment failed**; simpler count/event features remain exploratory | [news.md](../reports/news.md) |
 | RAG reliability | R0 | **Passed on its tests** (33 gate tests; real-data conflict check on 40 events) | [RAG.md](RAG.md) |
+| Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
 | MARL value | M0 | Not started | — |
 | Continual learning | A0 | Not started | — |
 | Public release | D0 | Not started | — |
@@ -476,6 +477,13 @@ net_pnl
 
 **Decision record:** model versions, evidence IDs, actions, weights, costs, entry bar, exit and delayed outcome.
 
+**As built (Step 5):** `src/aegis/paper.py` holds the frozen `LIMITS`. `run()` repairs every target to them,
+caps turnover on every session, the first funding trade included (the research baselines exempt that trade),
+blocks buying when a fail-safe fires, and then rechecks every session, raising `LimitBreach` on a violation.
+`backtest.simulate()` stays the unrestricted research engine, so benchmarks such as 100% SPY can still be scored.
+The decision ledger reuses the RAG hash chain: one `run` header, then `decision`, `fill` and `outcome` records
+in event order. See [replay.md](../reports/replay.md).
+
 ### 3.10 Continual learning
 
 | Clock | When | What changes |
@@ -592,10 +600,12 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 **Done when:** all reliability tests pass. All 33 tests in `tests/test_retrieval.py` pass. One known gap
 remains: a figure from an earlier quarter, quoted as background, still counts as reported.
 
-### Step 5: Risk rules and paper ledger
+### Step 5: Risk rules and paper ledger: done
 
-1. Add the hard limits, fail-safes and immutable decision log.
-2. Run a full historical replay from news through forecast to paper trade.
+1. Done: add the hard limits, fail-safes and immutable decision log (`src/aegis/paper.py`, `tests/test_paper.py`).
+2. Done: run a full historical replay from news through forecast to paper trade (`scripts/run_replay.py`,
+   [replay.md](../reports/replay.md)). Two runs give byte-identical ledgers. The replay's signal loses to equal
+   weight; it tests the machinery and promotes nothing.
 
 **Done when:** the same inputs always give the same log, and limits can't be bypassed.
 

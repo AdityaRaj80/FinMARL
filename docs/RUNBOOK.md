@@ -226,3 +226,44 @@ The licensed data lives in `data/` (gitignored) and is never committed.
     nDCG@8 0.750; keyword MRR 0.750, nDCG@8 0.705.
 - **Verify:** `python -m pytest -q` gives 139 passed. `tests/test_retrieval.py` alone gives 34 passed.
 - **Files:** `src/aegis/retrieval/search.py`, `tests/test_retrieval.py`, `docs/RUNBOOK.md`.
+
+### 2026-11-28 — Paper trading, fail-safes, decision ledger and 2019–2022 replay (status Step 5)
+
+- **Branch:** `feat/paper-trading`, from `feat/rag` (it needs the RAG ledger and retriever).
+- **What / why:** Step 5 asks for hard limits that can't be bypassed, fail-safes, an immutable decision log, and
+  a full replay. Done when the same inputs always give the same log and the limits can't be bypassed.
+  - **`src/aegis/paper.py` (new):**
+    - The frozen `LIMITS`: 15% per name, 40% per sector, 100% gross, 20% turnover per session (the first funding
+      trade included), and 5 bps per side as the minimum cost.
+    - `enforce()` repairs a target and names each breach.
+    - `run()` always applies the limits, and any breach stops buying for that decision. Fail-safe reasons, global
+      or per name, are logged, and selling still happens. Afterwards `check()` rebuilds each session's pre-trade
+      weights and raises `LimitBreach` if anything was bought above a cap or while blocked.
+    - The ledger is written once, in event order, and refuses an existing file.
+  - **`src/aegis/backtest.py`:** `simulate()` gained an optional `no_buy` argument. The default path is unchanged:
+    rerunning `scripts/run_baselines.py` reproduces every committed CSV in `reports/baselines/`, and git shows no
+    diff.
+  - **`src/aegis/retrieval/evidence.py`:** `Ledger.extend()` appends many records under one lock.
+  - **`scripts/run_replay.py` (new):**
+    - The forecast is a 5-seed LightGBM bag per fold.
+    - The signal is a lower bound on the net excess return, with a fixed z of 1.645 and a zero threshold.
+    - It holds up to 8 names and decides every 5 sessions.
+    - Each would-be buy gets a RAG evidence check first.
+    - Output: `reports/replay/`, plus `data/paper/*.jsonl` (gitignored).
+- **Results:** see [replay.md](../reports/replay.md).
+  - 202 decisions and 683 evidence checks. 34 buys were blocked by evidence contradicted by an SEC filing, and no
+    halts fired.
+  - Sharpe 0.30 against 0.59 for equal weight under the same limits. Turnover is 38× a year, costing 1.9% a year.
+    The machinery works; this signal is not a strategy.
+- **Verify:**
+  - `python -m pytest -q` gives 177 passed; `tests/test_paper.py` alone gives 38 passed.
+    - The tests cover: random garbage targets, frozen limits, `check()` catching a breach, halts, per-name blocks,
+      a breaching target, a missing risk-free rate, no signal earning exactly cash, a match to `simulate`, a
+      byte-identical ledger, event order, edit detection and outcome chaining.
+    - Mutation check: switching off `no_buy`, the turnover cap or breach halts each makes a test fail.
+  - **Replay:** the first run took about 25 minutes. A second run took 38 s, and its ledger is byte-identical,
+    sha256 `9fdf180a9a193e5d72ae2d158954c5e721c091262fbc792abb6c089fb4c62d89`. Its summary is identical too. In
+    the ledger, the latest session anywhere is 2022-12-30.
+- **Files:** `src/aegis/paper.py`, `src/aegis/backtest.py`, `src/aegis/retrieval/evidence.py`,
+  `scripts/run_replay.py`, `tests/test_paper.py`, `reports/replay.md`, `reports/replay/`,
+  `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
