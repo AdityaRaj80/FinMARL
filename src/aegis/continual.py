@@ -174,13 +174,20 @@ def lifecycle(panel, policy, start, end, registry, fit=fit_vol):
 
     Returns (rows, events): the evaluated rows with the champion's forecast in column "pred" and the model
     that made it in "model"; and a list of what happened (trained, promoted, rejected, rolled back, alarms).
+    Before the first sufficiently complete session, model/pred are missing: no model is trained or used.
+    Scheduled training waits for the first eligible session in a new period. Shadow and probation windows
+    count complete, matured forecast sessions, excluding unknown outcomes rather than blocking later days.
     """
     rows = panel[panel.date.between(pd.Timestamp(start), pd.Timestamp(end))].reset_index(drop=True)
     days = pd.DatetimeIndex(sorted(rows.date.unique()))
     day = days.get_indexer(rows.date)
-    n_day = np.bincount(day, minlength=len(days))
-    day_end = rows.groupby(day)[LABEL_END].max().reindex(range(len(days))).to_numpy()
+    n_day = rows.groupby(day).ticker.nunique().reindex(range(len(days)), fill_value=0).to_numpy()
+    label_end = pd.to_datetime(rows[LABEL_END])
+    day_end = pd.DatetimeIndex(label_end.groupby(day).max().reindex(range(len(days))))
     y, ret = rows[RV].to_numpy(), rows[RET].to_numpy()
+    known_rows = label_end.notna().to_numpy() & np.isfinite(y) & np.isfinite(ret)
+    known_days = pd.Series(known_rows).groupby(day).all().reindex(range(len(days)), fill_value=False).to_numpy()
+    known_days = known_days & (n_day >= policy.min_tickers)
     preds, ref, events = {}, {}, []
 
     def train(i, reason):
@@ -202,45 +209,60 @@ def lifecycle(panel, policy, start, end, registry, fit=fit_vol):
         registry.promote(mid, days[i], **why)
         events.append(dict(day=str(days[i].date()), event="promoted", model=mid, **why))
 
-    champ_by_day = np.empty(len(days), dtype=object)
-    champ = train(0, "initial")
-    promote(champ, 0, reason="initial")
+    champ_by_day = np.full(len(days), None, dtype=object)
+    champ = None
     cusum = Cusum(policy.cusum_k, policy.cusum_h)
-    hits, done = [], 0                    # coverage hits of matured days; days processed for drift
+    hits = []                            # coverage hits of complete, matured forecast sessions
+    processed = np.zeros(len(days), dtype=bool)
+    scored = np.zeros(len(days), dtype=bool)
     shadow = probation = None            # (model, first day index)
-    last_train = 0
+    last_train = None
+    last_period = None
 
-    def mean_qlike(mid, first, count):
-        sel = (day >= first) & (day < first + count)
+    def period(d):
+        return (d.year, d.month) if policy.retrain == "monthly" else d.year
+
+    def judged_days(first):
+        return np.flatnonzero(scored & (np.arange(len(days)) >= first))[:policy.shadow]
+
+    def mean_qlike(mid, judged):
+        sel = np.isin(day, judged)
         return float(qlike_rows(y[sel], preds[mid][sel]).mean())
 
     for i, d in enumerate(days):
-        if i > 0 and n_day[i] >= policy.min_tickers:
-            new_period = (policy.retrain == "yearly" and d.year != days[i - 1].year) or \
-                         (policy.retrain == "monthly" and d.month != days[i - 1].month)
-            if new_period:
+        if n_day[i] >= policy.min_tickers:
+            if champ is None:
+                champ = train(i, "initial")
+                promote(champ, i, reason="initial")
+                last_train, last_period = i, period(d)
+            elif policy.retrain in ("yearly", "monthly") and period(d) != last_period:
                 champ = train(i, "scheduled")
                 promote(champ, i, reason="scheduled")
-                last_train = i
+                last_train, last_period = i, period(d)
 
         alarm = None
-        while done < i and day_end[done] < d:   # day `done` has matured by the decision on d
-            j, used = done, champ_by_day[done]
+        ready = np.flatnonzero(~processed & known_days & (day_end < d) & (np.arange(len(days)) < i))
+        for j in ready:
+            processed[j] = True
+            used = champ_by_day[j]
+            if used is None:
+                continue
+            scored[j] = True
             sel = day == j
             e = float(np.mean(np.log(np.clip(y[sel], VARIANCE_FLOOR, None) / preds[used][sel])))
             mu, sd = ref[used]
-            if j % policy.stride == 0 and cusum.update((e - mu) / sd):
+            if j % policy.stride == 0 and np.isfinite(sd) and sd > 0 and cusum.update((e - mu) / sd):
                 alarm = alarm or "bias"
             hits.append(float(np.mean(np.abs(ret[sel]) <= Z90 * np.sqrt(preds[used][sel]))))
             if len(hits) >= policy.window and np.mean(hits[-policy.window:]) < policy.coverage_floor:
                 alarm = alarm or "coverage"
-            done += 1
         if alarm:
             events.append(dict(day=str(d.date()), event="alarm", kind=alarm, model=champ))
 
-        if shadow and done >= shadow[1] + policy.shadow:
+        if shadow and len(judged_days(shadow[1])) == policy.shadow:
             mid, first = shadow
-            c, b = mean_qlike(mid, first, policy.shadow), mean_qlike(champ, first, policy.shadow)
+            judged = judged_days(first)
+            c, b = mean_qlike(mid, judged), mean_qlike(champ, judged)
             if c < b:
                 probation = (champ, i)          # the old champion stays in shadow as the fallback
                 promote(mid, i, reason="shadow", qlike=c, champion_qlike=b)
@@ -249,9 +271,10 @@ def lifecycle(panel, policy, start, end, registry, fit=fit_vol):
                 registry.reject(mid, d, reason="shadow", qlike=c, champion_qlike=b)
                 events.append(dict(day=str(d.date()), event="rejected", model=mid, qlike=c, champion_qlike=b))
             shadow = None
-        elif probation and done >= probation[1] + policy.shadow:
+        elif probation and len(judged_days(probation[1])) == policy.shadow:
             old, first = probation
-            c, b = mean_qlike(champ, first, policy.shadow), mean_qlike(old, first, policy.shadow)
+            judged = judged_days(first)
+            c, b = mean_qlike(champ, judged), mean_qlike(old, judged)
             if c > b:
                 registry.rollback(old, d, reason="probation", qlike=c, fallback_qlike=b, replaced=champ)
                 events.append(dict(day=str(d.date()), event="rolled_back", model=old, replaced=champ, qlike=c,
@@ -261,12 +284,12 @@ def lifecycle(panel, policy, start, end, registry, fit=fit_vol):
 
         if i and champ_by_day[i - 1] != champ:  # a new champion starts its drift statistics afresh
             cusum, hits = Cusum(policy.cusum_k, policy.cusum_h), []
-        if policy.retrain == "drift" and alarm and not shadow and not probation and \
+        if champ is not None and policy.retrain == "drift" and alarm and not shadow and not probation and \
                 i - last_train >= policy.cooldown and n_day[i] >= policy.min_tickers:
             shadow = (train(i, f"drift: {alarm}"), i)
             last_train = i
         champ_by_day[i] = champ
 
     rows["model"] = champ_by_day[day]
-    rows["pred"] = [preds[m][k] for k, m in enumerate(rows.model)]
+    rows["pred"] = [preds[m][k] if pd.notna(m) else np.nan for k, m in enumerate(rows.model)]
     return rows, events
