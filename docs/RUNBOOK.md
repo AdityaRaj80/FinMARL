@@ -422,6 +422,8 @@ Windows Credential Manager.
     byte for byte (it stops on any mismatch).
   - Its regenerated `reports/continual/` matches the committed files: `git status` in the clone was clean.
   - The link was removed first, then the clone. `data/` is intact, and no `run.check` folder was left behind.
-- **Push:** `sussiboisource/continual` pushed to `origin` at the user's request. No PR yet. The branch sits on
-  top of `sussiboisource/marl` ([PR #3](https://github.com/AdityaRaj80/FinMARL/pull/3)).
+- **Push:** `sussiboisource/continual` pushed to `origin` at the user's request.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/4, `sussiboisource/continual` into `sussiboisource/marl`
+  (the PR #3 branch), so its diff is Step 7 only: 10 files. It is ready for review and mergeable. Merge order:
+  PR #2, then PR #3, then PR #4.
 - **Files:** `docs/RUNBOOK.md`.
