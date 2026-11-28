@@ -1,0 +1,38 @@
+{
+ "period": [
+  "2019-01-02",
+  "2022-12-30"
+ ],
+ "decisions": 202,
+ "evidence_checks": 683,
+ "avg_eligible": 12.5,
+ "halts": {},
+ "blocked_buys": {
+  "evidence contradicted by the SEC filing": 34
+ },
+ "ledger": {
+  "records": 1213,
+  "valid": true,
+  "last_hash": "8f96fe9b9b896603cda1f37b21894ed0535ffccf23666808a3185cb1fc2e935a",
+  "sha256": "951e3e065e547a5ad87ecf54dbb9da77800770474fe1265576755abe608984c6"
+ },
+ "replay": {
+  "ann_return": 0.05618775775468521,
+  "ann_vol": 0.2563644081796478,
+  "sharpe": 0.29698686540913966,
+  "max_drawdown": -0.4722174634926336,
+  "turnover_per_year": 37.957238523029055,
+  "cost_per_year": 0.018978619261514527,
+  "avg_invested": 0.6852462731335127
+ },
+ "equal_weight_same_limits": {
+  "ann_return": 0.12581585078329072,
+  "ann_vol": 0.22266354200642818,
+  "sharpe": 0.5928187344196227,
+  "max_drawdown": -0.35037927624601306,
+  "turnover_per_year": 0.914220141290967,
+  "cost_per_year": 0.0004571100706454836,
+  "avg_invested": 0.9970395974651401
+ },
+ "cash_ann_return": 0.011422630280336188
+}
