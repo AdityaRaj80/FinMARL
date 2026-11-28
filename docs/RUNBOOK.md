@@ -49,7 +49,7 @@ Windows Credential Manager.
 ### 2026-11-28 — Point-in-time RAG, gate R0 (status Step 4)
 
 - **What / why:** a new package `src/aegis/retrieval/`, written fresh. The earlier prototype in
-  `C:\Users\ASUS\Projects\gaand_fad_project` was used only as a reference. The design is in
+  the local reference copy on C: was used only as a reference. The design is in
   [docs/RAG.md](RAG.md). Differences from that prototype, found while checking it:
   - **Edit rule:** the repo's own rule (`news.eligible_headlines`) treats a snapshot edited after
     its decision as later information. The prototype delayed only the body, and only for
@@ -598,7 +598,7 @@ Windows Credential Manager.
 ### 2026-11-29 — Commits use the GitHub no-reply email from now on
 
 - **Why:** the full check found the user's personal email in the author and committer metadata of 27 pushed
-  commits on the public repo. It came from the global `user.email` in `C:\Users\ASUS\.gitconfig`.
+  commits on the public repo. It came from the global `user.email` in the global git config (on C:).
 - **Change:** this repository's own config (`.git/config`, on D:) now sets
   `user.email = 199366413+sussiboisource@users.noreply.github.com`. That overrides the global setting for this
   repo only.
@@ -607,4 +607,30 @@ Windows Credential Manager.
   - the 27 commits already pushed. The user chose not to rewrite them.
 - **Optional, on GitHub:** under Settings → Emails, tick "Keep my email addresses private" and "Block command
   line pushes that expose my email".
+- **Files:** `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Security audit of everything pushed
+
+- **Scope:** all 33 commits on every remote branch, the PR titles, descriptions and comments (#2–#5), and the
+  tracked files on `sussiboisource/release`.
+- **Clean:**
+  - no tokens or keys: GitHub, Hugging Face, Alpaca, AWS, private keys, or password/secret/token assignments;
+  - no secret-named files ever committed, and no data or binary files tracked (parquet, duckdb, sqlite, model
+    weights, jsonl ledgers);
+  - `data/`, `graphify-out/`, `.claude/` and `CLAUDE.md` are untracked;
+  - no personal email in any file content (only code decorators and `@example.test` in tests), no phone
+    numbers, no IP addresses besides localhost;
+  - no article text: the one CSV with a `headline` column (`reports/data_tables/news_quality.csv`) holds
+    shares, and the red-team headline was never committed;
+  - the PR texts hold no personal data.
+- **Found and fixed in the current files:** two Windows paths naming the local account folder:
+  - runbook line 52, the reference copy on C:, which is pushed;
+  - the no-reply entry, which was unpushed.
+
+  Both now say "on C:" without the path. The line-52 path stays in the history of commit `d860021`; it shows
+  only the default account name.
+- **Known and left as the user chose:** the personal email in the author metadata of 27 pushed commits. New
+  commits use the no-reply address.
+- **Remaining low-sensitivity detail:** the runbook names `D:\Projects\finmarl-cache` folders. That shows folder
+  layout only.
 - **Files:** `docs/RUNBOOK.md`.
