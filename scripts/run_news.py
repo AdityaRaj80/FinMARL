@@ -23,17 +23,133 @@ sys.path.insert(0, str(ROOT / "src"))
 from aegis.data import PROCESSED, check_dev_cutoff, dev_end, load_prices, load_riskfree, splits, universe
 from aegis.metrics import block_bootstrap_ci, daily_ic, ic_tstat, oos_r2, qlike
 from aegis.models import HAR, equal_weight_targets
-from aegis.news import session_features, shuffle_features
+from aegis.news import random_text_embeddings, session_features, shuffle_features
 from aegis.news_models import FusionHead, ImpactHead
 from aegis.sequences import fold_indices
 from aegis.train import ensemble, predict
 from run_baselines import LGBM, build_panel as baseline_panel, fit_log_variance, MAX_TURNOVER, stats
 from run_forecasters import build_model, build_panel, config, load_runs, forecast_frame, strategies
-from aegis.backtest import annual_sharpe, simulate
+from aegis.backtest import annual_sharpe, excess_returns, simulate
+from build_news_features import file_hash, validate_feature_provenance
 
 LOCAL = ROOT / "data/interim/news"
 OUT = ROOT / "reports/news"
 PRICE = ["ret_5", "vol_21", "beta", "spy_vol_21"]
+
+
+def stop_fingerprint(year):
+    cfg = config()
+    best, _ = load_runs(None, "tft", year, cfg["shared"], cfg["models"]["tft"])
+    inputs = [ROOT / "configs/forecasters.yaml", ROOT / "configs/splits.yaml", ROOT / "configs/universe.yaml",
+              PROCESSED / "prices.parquet", ROOT / "src/aegis/sequences.py", ROOT / "src/aegis/deep.py",
+              ROOT / "src/aegis/features.py", ROOT / "src/aegis/train.py", ROOT / "scripts/run_news.py",
+              ROOT / "scripts/run_forecasters.py", ROOT / "scripts/run_baselines.py", ROOT / "src/aegis/data.py",
+              *[ROOT / "data/models" / f"tft_{year}_c{best}_s{seed}.pt" for seed in cfg["shared"]["seeds"]]]
+    return {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+
+
+def load_stop(year):
+    """Every consumer validates the cached forecasts before using them for fitting."""
+    destination = LOCAL / f"stop_{year}.parquet"
+    metadata = destination.with_suffix(".json")
+    message = f"Missing or stale TFT stop predictions for {year}; run scripts/run_news.py --prepare-stop"
+    if not destination.exists() or not metadata.exists():
+        raise ValueError(message)
+    try:
+        actual = json.loads(metadata.read_text())
+        expected = stop_fingerprint(year)
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(message) from error
+    if (not isinstance(actual, dict) or actual.get("inputs") != expected
+            or actual.get("output") != file_hash(destination)):
+        raise ValueError(message)
+    return pd.read_parquet(destination)
+
+
+def ensemble_predictions(per_seed):
+    """Use the shared moment-preserving ensemble for each model's aligned seed rows."""
+    outputs = []
+    keys = ["date", "ticker", "fold"]
+    metadata = [*keys, "y_ret_5", "y_rv_5", "label_end_5"]
+    for name, model_rows in per_seed.groupby("model", sort=True):
+        reference, runs = None, []
+        for _, seed_rows in model_rows.groupby("seed", sort=True):
+            rows = seed_rows.sort_values(keys).reset_index(drop=True)
+            if rows.duplicated(keys).any():
+                raise ValueError(f"Duplicate forecast keys for {name}")
+            if reference is None:
+                reference = rows[metadata]
+            elif not reference.equals(rows[metadata]):
+                raise ValueError(f"Seed forecast rows do not align for {name}")
+            runs.append({k: rows[k].to_numpy() for k in ["mu", "sigma", "nu", "rv"]})
+        outputs.append(reference.assign(**ensemble(runs), model=name))
+    return pd.concat(outputs, ignore_index=True)
+
+
+def prediction_fingerprint():
+    inputs = [ROOT / 'configs/news.yaml', ROOT / 'scripts/run_news.py', ROOT / 'scripts/run_baselines.py',
+              ROOT / 'scripts/run_forecasters.py', ROOT / 'src/aegis/news.py', ROOT / 'src/aegis/news_models.py',
+              ROOT / 'src/aegis/train.py', ROOT / 'reports/news/feature_manifest.json',
+              PROCESSED / 'forecaster_oos.parquet']
+    for fold in splits()['folds']:
+        year = pd.Timestamp(fold['val'][0]).year
+        inputs.extend([LOCAL / f'stop_{year}.parquet', LOCAL / f'stop_{year}.json'])
+    return {p.relative_to(ROOT).as_posix(): file_hash(p) for p in inputs}
+
+
+def validate_prediction_provenance():
+    message = 'Missing or stale main news predictions; run scripts/run_news.py --run before matched controls'
+    try:
+        manifest = json.loads((LOCAL / 'prediction_manifest.json').read_text())
+        if (manifest.get('inputs') != prediction_fingerprint()
+                or manifest.get('predictions') != file_hash(PROCESSED / 'news_oos.parquet')):
+            raise ValueError(message)
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(message) from error
+
+
+def news_gate(scored, cfg, controls=None):
+    """Separate the registered adaptation contrast from the conservative overall gate."""
+    def select(frame, name):
+        return frame[frame.model == name].sort_values(['date', 'ticker', 'fold']).reset_index(drop=True)
+
+    def metrics(frame):
+        return dict(nll=float(-sps.t.logpdf(frame.y_ret_5, df=frame.nu, loc=frame.mu, scale=frame.sigma).mean()),
+                    qlike=qlike(frame.y_rv_5.clip(lower=1e-8), frame.rv))
+
+    candidate = select(scored, 'finbert')
+
+    def contrast(reference, name):
+        keys = ['date', 'ticker', 'fold', 'y_ret_5', 'y_rv_5', 'label_end_5']
+        if candidate.empty or not candidate[keys].equals(reference[keys]):
+            raise ValueError(f'Gate forecast rows/labels do not align for {name}')
+        gap = loss_daily(candidate) - loss_daily(reference)
+        lo, hi = block_bootstrap_ci(gap, lambda x: x.mean(), block=cfg['bootstrap_block'], n=cfg['bootstrap_samples'])
+        current, other = metrics(candidate), metrics(reference)
+        no_worse = current['nll'] <= other['nll'] and current['qlike'] <= other['qlike']
+        return dict(model='finbert', reference=name, primary_gap=float(gap.mean()), lo=lo, hi=hi,
+                    no_worse_nll_and_qlike=bool(no_worse), passed=bool(hi < 0 and no_worse))
+
+    adaptation = contrast(select(scored, 'no_news'), 'no_news')
+    original = contrast(select(scored, 'raw_tft'), 'raw_tft')
+    required = ['tft_stocks', 'tft_time', 'tft_counts_only']
+    checks = []
+    if controls is not None:
+        for name in required:
+            reference = select(controls, name)
+            if len(reference):
+                checks.append(contrast(reference, name))
+    complete = len(checks) == len(required)
+    controls_passed = complete and all(row['passed'] for row in checks)
+    return dict(primary_candidate='finbert', reference='no_news', primary_gap=adaptation,
+                primary_contrast_passed=adaptation['passed'], raw_tft_gap=original,
+                raw_tft_comparison_passed=original['passed'],
+                matched_controls_status='complete' if complete else 'pending', matched_control_checks=checks,
+                matched_controls_passed=bool(controls_passed),
+                passed=bool(adaptation['passed'] and original['passed'] and controls_passed),
+                architecture='frozen TFT plus Ridge late fusion, not end-to-end retraining',
+                impact='rule-assisted event taxonomy; needs independent human label validation', frozen_test_read=False,
+                default='LightGBM and pooled HAR remain default; this experiment does not promote a trading strategy')
 
 
 def prepare_stop():
@@ -52,13 +168,15 @@ def prepare_stop():
         idx = fold_indices(panel, fold, cfg["shared"]["early_stop_sessions"])
         panel.fit_scaler(panel.dates[idx.fit_d.max()])
         best, _ = load_runs(panel, "tft", year, cfg["shared"], cfg["models"]["tft"])
-        inputs = [ROOT / "configs/forecasters.yaml", ROOT / "configs/splits.yaml", ROOT / "configs/universe.yaml",
-                  PROCESSED / "prices.parquet", ROOT / "src/aegis/sequences.py", ROOT / "src/aegis/deep.py",
-                  ROOT / "src/aegis/features.py", ROOT / "src/aegis/train.py", ROOT / "scripts/run_news.py",
-                  *[ROOT / "data/models" / f"tft_{year}_c{best}_s{seed}.pt" for seed in cfg["shared"]["seeds"]]]
-        fingerprint = {p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
-        if destination.exists() and metadata.exists() and json.loads(metadata.read_text()) == fingerprint:
-            continue
+        fingerprint = stop_fingerprint(year)
+        if destination.exists() and metadata.exists():
+            try:
+                saved = json.loads(metadata.read_text())
+            except json.JSONDecodeError:
+                saved = {}
+            if (isinstance(saved, dict) and saved.get("inputs") == fingerprint
+                    and saved.get("output") == file_hash(destination)):
+                continue
         runs = []
         for seed in cfg["shared"]["seeds"]:
             model = build_model("tft", cfg["models"]["tft"][best], panel, len(features))
@@ -71,11 +189,11 @@ def prepare_stop():
         frame["fit_last_date"] = panel.dates[idx.fit_d.max()]
         frame["stop_first_date"] = panel.dates[idx.stop_d.min()]
         frame.to_parquet(destination, index=False)
-        metadata.write_text(json.dumps(fingerprint, indent=2))
+        metadata.write_text(json.dumps(dict(inputs=fingerprint, output=file_hash(destination)), indent=2))
         print(f"Prepared {year}: {len(frame)} early-stopping predictions", flush=True)
 
 
-def article_impact(articles, panel, fold, stop_first, seed, random_embeddings=False):
+def article_impact(articles, panel, fold, stop_first, seed, random_embeddings=False, alpha=1000.):
     embeddings = [c for c in articles if c.startswith("emb_")]
     a = articles.rename(columns={"eligible_session": "date"}).merge(
         panel[["date", "ticker", "vol_21", "beta", "y_ret_5", "label_end_5", "market_y_5"]],
@@ -85,15 +203,12 @@ def article_impact(articles, panel, fold, stop_first, seed, random_embeddings=Fa
     a = a[np.isfinite(a[["vol_21", "beta"]]).all(axis=1)].copy()
     if random_embeddings:
         # Same text has the same random vector, independent of ticker and date.
-        keys = sorted(a.text_hash.unique())
-        values = np.random.default_rng(seed).normal(size=(len(keys), len(embeddings))).astype("float32")
-        lookup = pd.DataFrame(values, index=keys, columns=embeddings)
-        a.loc[:, embeddings] = lookup.loc[a.text_hash].to_numpy()
+        a.loc[:, embeddings] = random_text_embeddings(a.text_hash, len(embeddings), seed)
     start = pd.Timestamp(fold["train"][0])
     train = a[(a.date >= start) & (a.date < stop_first) & (a.label_end_5 < stop_first)].dropna(subset=["impact_target"])
     if train.empty:
         raise ValueError("No purged article observations for impact fitting")
-    model = ImpactHead(sorted(panel.ticker.unique()), embeddings).fit(train)
+    model = ImpactHead(sorted(panel.ticker.unique()), embeddings, alpha=alpha).fit(train)
     relevant = a[(a.date >= stop_first) & (a.date <= pd.Timestamp(fold["val"][1]))].copy()
     relevant["impact_mean"] = model.predict(relevant)
     relevant["impact_uncertainty"] = model.uncertainty
@@ -124,6 +239,7 @@ def score(g, model, fold):
 
 def run():
     OUT.mkdir(parents=True, exist_ok=True)
+    validate_feature_provenance()
     cfg = yaml.safe_load((ROOT / "configs/news.yaml").read_text())["experiment"]
     panel, price_columns, tickers, px, sectors = baseline_panel()
     check_dev_cutoff(panel.date.max())
@@ -146,7 +262,7 @@ def run():
     check_dev_cutoff(oos.date.max())
     for fold in splits()["folds"]:
         year = pd.Timestamp(fold["val"][0]).year
-        stop = pd.read_parquet(LOCAL / f"stop_{year}.parquet")
+        stop = load_stop(year)
         stop_first = stop.stop_first_date.iloc[0]
         val_start, val_end = map(pd.Timestamp, fold["val"])
         # Freeze matched stop/validation rows before any features or controls are joined.
@@ -161,12 +277,12 @@ def run():
         raw = raw.assign(**{k: base.loc[val_mask, f"tft_{k}"].to_numpy() for k in ["mu", "sigma", "nu", "rv"]}, model="raw_tft", seed=-1, fold=year)
         outputs.append(raw)
         for seed in cfg["seeds"]:
-            impact_articles, audit = article_impact(articles, panel, fold, stop_first, seed)
+            impact_articles, audit = article_impact(articles, panel, fold, stop_first, seed, alpha=cfg["impact_alpha"])
             impact_audit.append(audit)
             impact = aggregate_impact(impact_articles)
             real = base.merge(impact, on=["date", "ticker"], how="left", validate="one_to_one").fillna({"news_impact_mean": 0., "news_impact_uncertainty": 0.})
             impact_cols = features + ["news_impact_mean", "news_impact_uncertainty"]
-            random_articles, audit = article_impact(articles, panel, fold, stop_first, seed, True)
+            random_articles, audit = article_impact(articles, panel, fold, stop_first, seed, True, alpha=cfg["impact_alpha"])
             impact_audit.append(audit)
             random_sessions = session_features(random_articles.rename(columns={"date": "eligible_session"}),
                 pd.DatetimeIndex(sorted(panel.date.unique())), tickers, [c for c in articles if c.startswith("emb_")])
@@ -206,13 +322,12 @@ def run():
     per_seed.to_parquet(PROCESSED / "news_oos_per_seed.parquet", index=False)
     scored = per_seed[(per_seed.label_end_5 <= pd.to_datetime(per_seed.fold.astype(str) + "-12-31")) & per_seed.y_ret_5.notna()]
     pd.DataFrame([score(g, f"{name}_s{seed}", "all") for (name, seed), g in scored.groupby(["model", "seed"])]).round(6).to_csv(OUT / "per_seed.csv", index=False)
-    # The same mean/variance ensemble convention as the original TFT experiment.
-    predictions = per_seed.groupby(["model", "date", "ticker", "fold"], as_index=False).agg(
-        mu=("mu", "mean"), sigma=("sigma", lambda s: np.sqrt(np.mean(s ** 2))), rv=("rv", "mean"), nu=("nu", "mean"),
-        y_ret_5=("y_ret_5", "first"), y_rv_5=("y_rv_5", "first"), label_end_5=("label_end_5", "first"))
+    predictions = ensemble_predictions(per_seed)
     predictions.to_parquet(PROCESSED / "news_oos.parquet", index=False)
     evaluate(predictions, tiers, sectors, px, cfg)
     pd.DataFrame(impact_audit).to_csv(OUT / "impact_fit_audit.csv", index=False)
+    (LOCAL / 'prediction_manifest.json').write_text(json.dumps(dict(inputs=prediction_fingerprint(),
+        predictions=file_hash(PROCESSED / 'news_oos.parquet')), indent=2))
 
 
 def evaluate(predictions, tiers, sectors, px, cfg):
@@ -250,20 +365,14 @@ def evaluate(predictions, tiers, sectors, px, cfg):
         for strategy, target in strategies(wide, name, sectors, opens, rf).items():
             res = simulate(target, opens, rf, 5, **run_cfg)
             row = stats(res, rf, spy)
-            paired = pd.DataFrame({"a": res.returns - rf.reindex(res.returns.index),
-                "b": ew_results[5].returns - rf.reindex(ew_results[5].returns.index)}).dropna()
+            paired = pd.DataFrame({"a": excess_returns(res.returns, rf),
+                "b": excess_returns(ew_results[5].returns, rf)}).dropna()
             stat = lambda d: (d.a.mean() / d.a.std() - d.b.mean() / d.b.std()) * np.sqrt(252)
-            lo, hi = block_bootstrap_ci(paired, stat, block=20, n=cfg["bootstrap_samples"])
+            lo, hi = block_bootstrap_ci(paired, stat, block=cfg["bootstrap_block"], n=cfg["bootstrap_samples"])
             strategy_rows.append(dict(strategy=strategy, **row, gap_to_ew=stat(paired), lo=lo, hi=hi,
                 gap_to_ew_10bps=annual_sharpe(simulate(target, opens, rf, 10, **run_cfg).returns, rf) - annual_sharpe(ew_results[10].returns, rf)))
     pd.DataFrame(strategy_rows).round(6).to_csv(OUT / "strategy_scores.csv", index=False)
-    overall = scores[scores.fold == "all"].set_index("model")
-    gap = next(g for g in gaps if g["model"] == "finbert")
-    passes = gap["hi"] < 0 and overall.loc["finbert", "nll"] <= overall.loc["no_news", "nll"] and overall.loc["finbert", "qlike"] <= overall.loc["no_news", "qlike"]
-    (OUT / "gate.json").write_text(json.dumps(dict(primary_candidate="finbert", reference="no_news", passed=bool(passes),
-        primary_gap=gap, architecture="frozen TFT plus Ridge late fusion, not end-to-end retraining",
-        impact="rule-assisted event taxonomy; needs independent human label validation",
-        frozen_test_read=False, default="LightGBM and pooled HAR remain default; this experiment does not promote a trading strategy"), indent=2))
+    (OUT / "gate.json").write_text(json.dumps(news_gate(scored, cfg), indent=2))
     print(scores[scores.fold == "all"].round(5).to_string(index=False), flush=True)
     print(json.loads((OUT / "gate.json").read_text()), flush=True)
 

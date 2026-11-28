@@ -1,5 +1,7 @@
 # News features and gate N0 — 2026-11-28
 
+> Jury review (2026-11-28): the frozen stock cohort is selection-biased. An additional 60 historical constituents with usable 2015 prices were excluded through a current-member sector lookup, beyond 111 missing-history names. All results here are conditional on that legacy cohort, not an unbiased historical-universe evaluation. See [jury review](jury_review.md).
+
 **The primary FinBERT late-fusion experiment failed.** It worsened the frozen TFT
 forecast and its matched price-only adaptation. A stock-aware impact head also
 failed. A secondary LightGBM comparison shows a small news-feature gain, but simple
@@ -44,22 +46,22 @@ Ridge heads are deterministic, so repeating their seed rows does not create new
 independent fits or measure encoder seed variation. Randomised controls and
 LightGBM use three seeds; the original encoder seed variation remains documented
 in the forecaster comparison. Scores use 24,600 labelled rows and the existing
-mean/scale ensembling convention. This approximates the ensemble by one Student-t
+jury-corrected moment-matched ensembling convention. This approximates the ensemble by one Student-t
 distribution rather than evaluating the exact mixture. The primary metric is the
 daily mean of Student-t NLL plus QLIKE. Intervals use 20-session block bootstrap.
 
 | Model | NLL | QLIKE | Primary loss | 90% coverage |
 |---|---:|---:|---:|---:|
-| Original TFT | -1.73748 | 0.48747 | -1.25001 | 88.46% |
-| Matched no-news fusion | -1.66663 | 0.57442 | -1.09221 | 86.35% |
-| FinBERT fusion | -1.66031 | 0.58973 | -1.07058 | 85.96% |
-| Stock-aware impact fusion | -1.65546 | 0.59375 | -1.06171 | 85.79% |
-| LightGBM price | -1.72025 | 0.50115 | -1.21910 | 88.72% |
-| LightGBM news | -1.72132 | 0.49797 | -1.22335 | 88.74% |
+| Original TFT | -1.73751 | 0.48747 | -1.25004 | 88.47% |
+| Matched no-news fusion | -1.66673 | 0.57442 | -1.09230 | 86.37% |
+| FinBERT fusion | -1.66042 | 0.58973 | -1.07069 | 85.97% |
+| Stock-aware impact fusion | -1.65557 | 0.59375 | -1.06182 | 85.80% |
+| LightGBM price | -1.72027 | 0.50115 | -1.21912 | 88.73% |
+| LightGBM news | -1.72134 | 0.49797 | -1.22337 | 88.75% |
 | Pooled HAR | -1.73675 | 0.50954 | -1.22721 | 89.75% |
 
-Lower losses are better. FinBERT minus no-news primary loss is **+0.02163**
-(95% interval **+0.01193 to +0.03188**), so the predeclared primary gate fails.
+Lower losses are better. FinBERT minus no-news primary loss is **+0.02161**
+(95% interval **+0.01191 to +0.03186**), so the predeclared primary gate fails.
 
 ## Controls and attribution
 
@@ -72,9 +74,9 @@ retuning any model settings.
 - FinBERT is worse than its matched stock-shuffle, time-shuffle and count/event
   controls. Neither the semantic head nor stock-aware head earns promotion.
 - LightGBM news improves on matched price-only loss by **-0.00425**
-  (interval **-0.00744 to -0.00116**) and narrowly beats the stock/time shuffles.
+  (interval **-0.00743 to -0.00117**) and narrowly beats the stock/time shuffles.
 - Its gap to the **count/event/novelty features without FinBERT sentiment** is
-  **+0.00059** (interval **-0.00104 to +0.00225**). FinBERT probabilities add no
+  **+0.00060** (interval **-0.00103 to +0.00227**). FinBERT probabilities add no
   demonstrated value beyond those simpler features. These are exploratory
   secondary comparisons, without a multiple-comparison-adjusted claim.
 
@@ -116,3 +118,5 @@ See [scores](news/scores.csv), [paired gaps](news/primary_gaps.csv),
 [matched control gaps](news/matched_control_gaps.csv), [seed spread](news/per_seed.csv),
 [strategy scores](news/strategy_scores.csv), [impact fit dates](news/impact_fit_audit.csv),
 and [gate verdict](news/gate.json). Article-level outputs remain under ignored `data/`.
+
+Jury rescoring rebuilt inference caches with model/config/code identities, recomputed mean/variance-preserving ensembles, aligned risk-free excess returns, and keyed null vectors independently of future headlines. Overall gate acceptance now additionally requires original-TFT and fresh matched-control checks; the registered adaptation contrast is reported separately. The cohort and source-date limitations in the jury review remain open.

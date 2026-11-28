@@ -113,23 +113,43 @@ def main():
 
     OUT.mkdir(parents=True, exist_ok=True)
     cfg, news_symbols, price_symbols = load_universe()
-    manifest = {"built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "universe": cfg,
-                "sources": {}, "news": {}, "prices": {"missing": []}}
+    manifest_path = OUT / "build_manifest.json"
+    previous = json.loads(manifest_path.read_text()) if args.only and manifest_path.exists() else None
+    if args.only and args.skip_hash:
+        raise ValueError("A partial rebuild requires hashing to verify the untouched component's inputs")
+    if previous is not None and previous.get("universe") != cfg:
+        raise ValueError("Universe changed; a full rebuild is required")
+    if args.only and previous is None:
+        untouched = OUT / ("news_raw.parquet" if args.only == "prices" else "prices_raw.parquet")
+        if untouched.exists():
+            raise ValueError("Cannot preserve an existing component without its build manifest")
+    manifest = previous or {"built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "universe": cfg,
+                            "sources": {}, "news": {}, "prices": {"missing": []}}
+    sources = {}
     for path in [*NEWS_FILES.values(), PRICE_ZIP]:
         entry = {"bytes": path.stat().st_size}
         if not args.skip_hash:
             entry["sha256"] = sha256(path)
-        manifest["sources"][path.relative_to(ROOT).as_posix()] = entry
+        if previous is not None:
+            original = next((v for k, v in previous.get("sources", {}).items() if Path(k).name == path.name), None)
+            if original != entry:
+                raise ValueError(f"Raw source changed or lacks verified provenance: {path.name}; use a full rebuild")
+        sources[path.relative_to(ROOT).as_posix()] = entry
+    manifest["sources"] = sources
 
     if args.only != "news":
+        manifest["prices"] = {"missing": []}
         build_prices(price_symbols, manifest)
     if args.only != "prices":
+        manifest["news"] = {}
         con = duckdb.connect(str(OUT / "_build.duckdb"))
         build_news(con, news_symbols, manifest)
         con.close()
         (OUT / "_build.duckdb").unlink()
 
-    (OUT / "build_manifest.json").write_text(json.dumps(manifest, indent=2, default=str))
+    if args.only:
+        manifest["last_partial_rebuild"] = {"component": args.only, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    manifest_path.write_text(json.dumps(manifest, indent=2, default=str))
 
 
 if __name__ == "__main__":

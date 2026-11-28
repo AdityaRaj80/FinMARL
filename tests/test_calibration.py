@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from aegis.calibration import ScaleCalibration, expected_sharpe, student_std
-from calibrate_forecasts import calibrate, rolling_conformal
+from calibrate_forecasts import available_annual_yield, calibrate, rolling_conformal
 
 
 def test_recovers_scale_on_independent_student_sample():
@@ -45,3 +45,13 @@ def test_rolling_calibration_cannot_read_unmatured_or_future_outcomes():
     np.testing.assert_allclose(a.loc[a.date <= cutoff, 'm_cal_scale'], b.loc[b.date <= cutoff, 'm_cal_scale'])
     active = audit[audit.active]
     assert (active.last_label < active.date).all()
+
+
+def test_decision_yield_cannot_use_current_or_later_quotes():
+    dates = pd.bdate_range('2020-01-01', periods=5)
+    rf = pd.DataFrame({'rf_annual': [0.01, 0.02, 0.03, 0.04, 0.05]}, index=dates)
+    decisions = dates[1:4]
+    np.testing.assert_allclose(available_annual_yield(rf, decisions), [0.01, 0.02, 0.03])
+    before = available_annual_yield(rf, dates[[2]])
+    rf.loc[dates[2]:, 'rf_annual'] = 1000
+    np.testing.assert_array_equal(available_annual_yield(rf, dates[[2]]), before)

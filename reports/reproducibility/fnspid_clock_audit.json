@@ -1,0 +1,17 @@
+{
+  "restored_canonical_rows": 33,
+  "context_rows": 26,
+  "headline_rows": 7,
+  "unresolved_exact_clock_rows": 11,
+  "unresolved_exact_clock_stories": 7,
+  "alpaca_minus_fnspid_hours": 8.0,
+  "clock_disagreement_date_range": [
+    "2020-06-03",
+    "2020-06-10"
+  ],
+  "reopened_earnings_candidates": 1,
+  "reopened_earnings_candidate_status": "GILD eligibility 24.7625 hours after cached SEC acceptance; no newly confirmed earnings leak",
+  "prior_unverified_jpm_status": "Unresolved; eligibility 157.73 hours before SEC acceptance; no independent publisher confirmation",
+  "primary_alpaca_features_affected": false,
+  "verdict": "Do not infer verified safe FNSPID timing or blanket no-leak status from canonical restoration or title similarity"
+}

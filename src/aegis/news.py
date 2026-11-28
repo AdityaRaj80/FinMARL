@@ -30,11 +30,14 @@ def text_hash(text, revision, max_length=128):
     return hashlib.sha256(f"{revision}:{max_length}:{text.strip()}".encode()).hexdigest()
 
 
-def eligible_headlines(news, until, strict=True):
+def eligible_headlines(news, until, strict=True, source="alpaca", exclude_updates_after_decision=True):
     """Reject snapshots whose last edit occurred after their decision. Never use article bodies."""
-    keep = ((news.source == "alpaca") & news.is_canonical & (news.eligible_session <= pd.Timestamp(until))
-            & news.headline.fillna("").str.strip().ne("")
-            & (news.updated_utc.isna() | (news.updated_utc <= news.eligible_at_utc)))
+    if source not in {"alpaca", "fnspid"}:
+        raise ValueError("News source must be alpaca or fnspid")
+    keep = ((news.source == source) & news.is_canonical & (news.eligible_session <= pd.Timestamp(until))
+            & news.headline.fillna("").str.strip().ne(""))
+    if exclude_updates_after_decision:
+        keep &= news.updated_utc.isna() | (news.updated_utc <= news.eligible_at_utc)
     if strict:
         keep &= ~news.hindsight_title
     out = news.loc[keep].copy()
@@ -44,6 +47,19 @@ def eligible_headlines(news, until, strict=True):
     norm = out.headline.str.lower().str.replace(r"[^a-z0-9 ]", "", regex=True)
     out["novel"] = ~out.assign(_norm=norm).duplicated(["ticker", "_norm"])
     return out
+
+
+def random_text_embeddings(keys, dimensions, seed):
+    """Independent null vectors keyed by text and seed, invariant to later vocabulary."""
+    if dimensions <= 0:
+        raise ValueError("Embedding dimensions must be positive")
+    unique, inverse = np.unique(np.asarray(keys, dtype=str), return_inverse=True)
+    values = np.empty((len(unique), dimensions), dtype=np.float32)
+    for i, key in enumerate(unique):
+        digest = hashlib.sha256(f"{seed}:{key}".encode()).digest()
+        text_seed = int.from_bytes(digest[:16], "little")
+        values[i] = np.random.default_rng(text_seed).normal(size=dimensions)
+    return values[inverse]
 
 
 def session_features(articles, sessions, tickers, embedding_columns=()):

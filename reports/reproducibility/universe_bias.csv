@@ -1,0 +1,61 @@
+ticker,name,days_2015,still_member
+AA,Alcoa,252,False
+AAL,American Airlines Group,252,False
+AAP,Advance Auto Parts,252,False
+ACE,Chubb,252,False
+AIV,Apartment Investment & Management,252,False
+AMG,Affiliated Managers Group,252,False
+AN,AutoNation,252,False
+BBWI,"Bath & Body Works, Inc.",252,False
+BWA,BorgWarner,252,False
+CNX,Consol Energy,252,False
+CPRI,Capri Holdings,252,False
+EMN,Eastman Chemical Co.,252,False
+FLR,Fluor Corporation,252,False
+FLS,Flowserve,252,False
+FMC,FMC Corporation,252,False
+FOSL,Fossil Group,252,False
+FTI,TechnipFMC,252,False
+GME,GameStop,252,False
+GPS,Gap,252,False
+GT,The Goodyear Tire & Rubber Company,252,False
+HOG,Harley-Davidson,252,False
+HP,Helmerich & Payne,252,False
+HRB,H&R Block,252,False
+ILMN,"Illumina, Inc.",252,False
+JEF,Jefferies Financial Group,252,False
+KMX,CarMax,252,False
+KSS,Kohl's,252,False
+LNC,Lincoln National Corporation,252,False
+LUMN,Lumen Technologies,252,False
+M,Macy's,252,False
+MAC,Macerich,252,False
+MAT,Mattel,252,False
+MHK,Mohawk Industries,252,False
+MUR,Murphy Oil,252,False
+NAVI,Navient,252,False
+NOV,Nov,252,False
+NWL,Newell Brands,252,False
+OI,Owens-Illinois,252,False
+PBI,Pitney Bowes,252,False
+PRGO,Perrigo,252,False
+PVH,PVH,252,False
+R,Ryder System,252,False
+RHI,Robert Half,252,False
+RIG,Transocean,252,False
+RRC,Range Resources,252,False
+SIG,Signet Jewelers,252,False
+SLG,SL Green Realty,252,False
+TDC,Teradata,252,False
+THC,Tenet Healthcare,252,False
+TRIP,TripAdvisor,252,False
+UAA,Under Armour (Class A),252,False
+UNM,Unum,252,False
+URBN,Urban Outfitters,252,False
+VFC,VF Corporation,252,False
+VNO,Vornado Realty Trust,252,False
+WHR,Whirlpool Corporation,252,False
+WU,Western Union,252,False
+XRAY,Dentsply Sirona,252,False
+XRX,Xerox,252,False
+ZION,Zions Bancorporation,252,False

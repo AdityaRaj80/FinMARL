@@ -6,6 +6,15 @@ price-only baselines, TFT/PatchTST comparison, forecast calibration and a first
 news-feature experiment. RAG, learned trading agents, continual learning and the
 application are planned work.
 
+## Jury review
+
+The review found and corrected code/math defects, but **the historical cohort remains
+selection-biased**: 60 past constituents with available prices were silently omitted
+through a current-sector lookup, in addition to 111 missing-history names. Published
+scores are conditional on the frozen legacy cohort. Future selection now requires
+dated historical-sector evidence; the existing cohort was not silently changed.
+FNSPID also has seven unresolved exact-timestamp clock disagreements affecting 11 records; primary experiments use Alpaca only. See the [jury findings and fixes](reports/jury_review.md).
+
 ## Current results
 
 - Price features predict volatility; reliable return prediction and trading

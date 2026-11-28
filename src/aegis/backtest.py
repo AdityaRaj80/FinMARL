@@ -74,9 +74,21 @@ def simulate(targets, opens, rf_period, cost_bps=5.0, max_turnover=None, fund_fi
                   pd.DataFrame(held, idx, tickers))
 
 
+def excess_returns(returns, rf_period):
+    """Returns are indexed by interval end; rf_period is indexed by interval start.
+
+    Shift on the full session calendar before aligning to a portfolio's returns.
+    In particular, Friday's three-calendar-day accrual belongs to Monday's return.
+    """
+    return returns - rf_period.sort_index().shift(1).reindex(returns.index)
+
+
 def annual_sharpe(returns, rf_period):
-    excess = returns - rf_period.reindex(returns.index)
-    return excess.mean() / excess.std() * np.sqrt(TRADING_DAYS)
+    excess = excess_returns(returns, rf_period).dropna()
+    std = excess.std()
+    if len(excess) < 2 or not np.isfinite(std) or std <= 1e-12:
+        return float("nan")  # A cash-only path has no measurable excess-return volatility.
+    return excess.mean() / std * np.sqrt(TRADING_DAYS)
 
 
 def max_drawdown(nav):

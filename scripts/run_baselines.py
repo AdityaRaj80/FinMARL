@@ -8,6 +8,7 @@ that fold's validation year. Strategies trade weekly at the next open under the 
 Outputs: reports/baselines/*.csv and data/processed/baseline_oos.parquet (out-of-sample forecasts).
 """
 
+import argparse
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from aegis.backtest import annual_sharpe, max_drawdown, simulate  # noqa: E402
+from aegis.backtest import annual_sharpe, excess_returns, max_drawdown, simulate  # noqa: E402
 from aegis.data import PROCESSED, load_prices, load_riskfree, splits, universe  # noqa: E402
 from aegis.features import make_labels, price_features  # noqa: E402
 from aegis.metrics import (block_bootstrap_ci, daily_ic, gaussian_nll, ic_tstat, oos_r2, pinball,  # noqa: E402
@@ -189,7 +190,7 @@ def random_targets(oos, tickers, sector, seed):
 def stats(res, rf, spy_ret):
     r = res.returns
     years = len(r) / 252
-    excess = r - rf.reindex(r.index)
+    excess = excess_returns(r, rf)
     lo, hi = block_bootstrap_ci(excess, lambda x: x.mean() / x.std() * np.sqrt(252), seed=SEED)
     beta = r.cov(spy_ret.reindex(r.index)) / spy_ret.reindex(r.index).var()
     return {"ann_return": res.nav.iloc[-1] ** (1 / years) - 1, "ann_vol": r.std() * np.sqrt(252),
@@ -198,12 +199,77 @@ def stats(res, rf, spy_ret):
             "beta_to_spy": beta}
 
 
+def score_portfolios(oos, tickers, px, sector):
+    """Recompute portfolio metrics from fixed forecasts using correctly aligned cash accrual."""
+    OUT.mkdir(parents=True, exist_ok=True)
+    rf = load_riskfree().rf_period
+    dates = pd.DatetimeIndex(sorted(oos.date.unique()))
+    opens = px[px.ticker.isin(tickers)].pivot(index="date", columns="ticker", values="adj_open").loc[dates, tickers]
+    spy_open = px[px.ticker == "SPY"].set_index("date").adj_open.loc[dates].to_frame("SPY")
+    spy_ret = spy_open.SPY.pct_change().dropna()
+    run = dict(max_turnover=MAX_TURNOVER, fund_first_trade=True)
+
+    spy = simulate(pd.DataFrame(1.0, index=dates[:1], columns=["SPY"]), spy_open, rf, BASE_COST_BPS)
+    cash = simulate(pd.DataFrame(0.0, index=dates, columns=tickers), opens, rf, 0)
+    results = {"cash": cash, "spy_buy_hold": spy}
+    targets = strategy_targets(oos, tickers, sector)
+    costs = []
+    for name, t in targets.items():
+        results[name] = simulate(t, opens, rf, BASE_COST_BPS, **run)
+        costs.append({"strategy": name, **{f"sharpe_{c}bps": annual_sharpe(
+            simulate(t, opens, rf, c, **run).returns, rf) for c in COST_GRID}})
+
+    table = pd.DataFrame({k: stats(v, rf, spy_ret) for k, v in results.items() if k != "cash"}).T
+    table.loc["cash", ["ann_return", "sharpe"]] = [cash.nav.iloc[-1] ** (252 / (len(dates) - 1)) - 1, np.nan]
+
+    base = excess_returns(results["equal_weight"].returns, rf)
+    gap = {}
+    for name, res in results.items():
+        if name in ("cash", "equal_weight"):
+            continue
+        x = pd.DataFrame({"a": excess_returns(res.returns, rf), "b": base}).dropna()
+        sr = lambda d: (d.a.mean() / d.a.std() - d.b.mean() / d.b.std()) * np.sqrt(252)  # noqa: E731
+        gap[name] = (sr(x), *block_bootstrap_ci(x, sr, seed=SEED))
+    gap = pd.DataFrame(gap, index=["sharpe_minus_ew", "lo", "hi"]).T
+    table = table.join(gap)
+    table.round(4).to_csv(OUT / "strategy_scores.csv")
+    print("\n" + table.round(3).to_string())
+
+    yearly = pd.DataFrame({k: v.returns.groupby(v.returns.index.year).apply(lambda r: (1 + r).prod() - 1)
+                           for k, v in results.items()}).round(4)
+    yearly.to_csv(OUT / "strategy_by_year.csv")
+    print("\n" + yearly.to_string())
+    pd.DataFrame(costs).round(3).to_csv(OUT / "cost_sensitivity.csv", index=False)
+    print("\n" + pd.DataFrame(costs).round(3).to_string(index=False))
+
+    random_sharpes = np.array([annual_sharpe(simulate(random_targets(oos, tickers, sector, i), opens, rf,
+                                                      BASE_COST_BPS, **run).returns, rf) for i in range(N_RANDOM)])
+    control = table[["sharpe"]].dropna().copy()
+    control["pct_of_random"] = [(random_sharpes < s).mean() for s in control.sharpe]
+    control.round(3).to_csv(OUT / "random_control.csv")
+    pd.Series(random_sharpes).describe(percentiles=[0.025, 0.5, 0.975]).round(3).to_csv(OUT / "random_sharpes.csv")
+    print(f"\nrandom top-{TOP_K}: median {np.median(random_sharpes):.3f}, "
+          f"95% range {np.quantile(random_sharpes, 0.025):.3f} to {np.quantile(random_sharpes, 0.975):.3f}")
+    print(control.round(3).to_string())
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--portfolios-only", action="store_true", help="rescore cached development forecasts without refitting")
+    args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     pd.set_option("display.width", 200, "display.max_columns", 30)
     panel, features, tickers, px, sector = build_panel()
     assert panel.date.max() <= pd.Timestamp("2022-12-31"), "frozen data reached the baseline run"
     print(f"panel {panel.shape}, {len(features)} features, {panel.date.min().date()} -> {panel.date.max().date()}")
+
+    if args.portfolios_only:
+        cached = pd.read_parquet(PROCESSED / "baseline_oos.parquet")
+        from aegis.data import check_dev_cutoff
+        check_dev_cutoff(cached.date.max())
+        cached = cached.merge(panel[["date", "ticker", "ret_21", "vol_63"]], on=["date", "ticker"], validate="one_to_one")
+        score_portfolios(cached, tickers, px, sector)
+        return
 
     folds = splits()["folds"]
     forecasts = {h: pd.concat([fold_forecasts(panel, features, f, h) for f in folds], ignore_index=True) for h in (5, 1)}
@@ -231,55 +297,7 @@ def main():
     dist.to_csv(OUT / "distribution_scores.csv", index=False)
     print("\n" + dist.to_string(index=False))
 
-    rf = load_riskfree().rf_period
-    dates = pd.DatetimeIndex(sorted(oos.date.unique()))
-    opens = px[px.ticker.isin(tickers)].pivot(index="date", columns="ticker", values="adj_open").loc[dates, tickers]
-    spy_open = px[px.ticker == "SPY"].set_index("date").adj_open.loc[dates].to_frame("SPY")
-    spy_ret = spy_open.SPY.pct_change().dropna()
-    run = dict(max_turnover=MAX_TURNOVER, fund_first_trade=True)
-
-    spy = simulate(pd.DataFrame(1.0, index=dates[:1], columns=["SPY"]), spy_open, rf, BASE_COST_BPS)
-    cash = simulate(pd.DataFrame(0.0, index=dates, columns=tickers), opens, rf, 0)
-    results = {"cash": cash, "spy_buy_hold": spy}
-    targets = strategy_targets(oos, tickers, sector)
-    costs = []
-    for name, t in targets.items():
-        results[name] = simulate(t, opens, rf, BASE_COST_BPS, **run)
-        costs.append({"strategy": name, **{f"sharpe_{c}bps": annual_sharpe(
-            simulate(t, opens, rf, c, **run).returns, rf) for c in COST_GRID}})
-
-    table = pd.DataFrame({k: stats(v, rf, spy_ret) for k, v in results.items() if k != "cash"}).T
-    table.loc["cash", ["ann_return", "sharpe"]] = [cash.nav.iloc[-1] ** (252 / (len(dates) - 1)) - 1, np.nan]
-
-    base = results["equal_weight"].returns - rf.reindex(results["equal_weight"].returns.index)
-    gap = {}
-    for name, res in results.items():
-        if name in ("cash", "equal_weight"):
-            continue
-        x = pd.DataFrame({"a": res.returns - rf.reindex(res.returns.index), "b": base}).dropna()
-        sr = lambda d: (d.a.mean() / d.a.std() - d.b.mean() / d.b.std()) * np.sqrt(252)  # noqa: E731
-        gap[name] = (sr(x), *block_bootstrap_ci(x, sr, seed=SEED))
-    gap = pd.DataFrame(gap, index=["sharpe_minus_ew", "lo", "hi"]).T
-    table = table.join(gap)
-    table.round(4).to_csv(OUT / "strategy_scores.csv")
-    print("\n" + table.round(3).to_string())
-
-    yearly = pd.DataFrame({k: v.returns.groupby(v.returns.index.year).apply(lambda r: (1 + r).prod() - 1)
-                           for k, v in results.items()}).round(4)
-    yearly.to_csv(OUT / "strategy_by_year.csv")
-    print("\n" + yearly.to_string())
-    pd.DataFrame(costs).round(3).to_csv(OUT / "cost_sensitivity.csv", index=False)
-    print("\n" + pd.DataFrame(costs).round(3).to_string(index=False))
-
-    random_sharpes = np.array([annual_sharpe(simulate(random_targets(oos, tickers, sector, i), opens, rf,
-                                                      BASE_COST_BPS, **run).returns, rf) for i in range(N_RANDOM)])
-    control = table[["sharpe"]].dropna().copy()
-    control["pct_of_random"] = [(random_sharpes < s).mean() for s in control.sharpe]
-    control.round(3).to_csv(OUT / "random_control.csv")
-    pd.Series(random_sharpes).describe(percentiles=[0.025, 0.5, 0.975]).round(3).to_csv(OUT / "random_sharpes.csv")
-    print(f"\nrandom top-{TOP_K}: median {np.median(random_sharpes):.3f}, "
-          f"95% range {np.quantile(random_sharpes, 0.025):.3f} to {np.quantile(random_sharpes, 0.975):.3f}")
-    print(control.round(3).to_string())
+    score_portfolios(oos, tickers, px, sector)
 
 
 if __name__ == "__main__":

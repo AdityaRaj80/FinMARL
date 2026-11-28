@@ -46,3 +46,7 @@ python -m pytest -q
 
 Raw data, model weights, article-level features and private review sheets remain
 ignored by Git. The public repository contains implementation and aggregate evidence.
+
+## Jury follow-up
+
+The [independent jury](jury_review.md) found and repaired additional code/math issues. It reverified all three raw input hashes, restored 33 FNSPID canonical flags using publication/eligibility and stored-version timing, and kept the primary Alpaca flags unchanged. The raw verifier now uses committed known hashes and does not require a private legacy/current manifest. Partial builds preserve untouched component provenance; missing cutoffs and stale caches fail closed. Date reviews use stable article identities. The historical stock cohort remains selection-biased; 60 additional history-available names were omitted through current-member sector lookup. Code fixes do not repair that cohort or finish the 118 date checks.

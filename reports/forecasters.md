@@ -1,5 +1,7 @@
 # TFT vs PatchTST
 
+> Jury review (2026-11-28): the frozen stock cohort is selection-biased. An additional 60 historical constituents with usable 2015 prices were excluded through a current-member sector lookup, beyond 111 missing-history names. All results here are conditional on that legacy cohort, not an unbiased historical-universe evaluation. See [jury review](jury_review.md).
+
 Comparison of the two deep forecasters on the 2019–2022 development folds, under rules fixed in [forecasters.yaml](../configs/forecasters.yaml) before either model ran. Nothing from 2023 onward was read. The code is in [run_forecasters.py](../scripts/run_forecasters.py), and every table comes from [reports/forecasters/](forecasters/).
 
 ## Bottom line
@@ -26,12 +28,12 @@ Comparison of the two deep forecasters on the 2019–2022 development folds, und
 
 | Measure | Result |
 |---|---|
-| Primary loss | TFT −1.250, PatchTST −1.217 |
-| Daily gap, TFT minus PatchTST | −0.033 (95% interval −0.078 to −0.0004) |
-| Gap by fold | 2019 −0.015, 2020 −0.044, 2021 −0.032, 2022 −0.040 |
+| Primary loss | TFT −1.250, PatchTST −1.218 |
+| Daily gap, TFT minus PatchTST | −0.03242 (95% interval −0.07774 to −0.00009) |
+| Gap by fold | 2019 −0.0153, 2020 −0.0434, 2021 −0.0323, 2022 −0.0386 |
 | Winner | TFT, by lower primary loss |
 
-The interval only just excludes zero. With other bootstrap seeds and block lengths, it excluded zero in 4 of 12 settings ([primary_gap_bootstrap.csv](forecasters/primary_gap_bootstrap.csv)). This should be read as a narrow, consistent lead rather than a clear win. It doesn't affect the choice, since a tie also goes to TFT.
+The interval only just excludes zero. With other bootstrap seeds and block lengths, it excluded zero in 3 of 12 settings ([primary_gap_bootstrap.csv](forecasters/primary_gap_bootstrap.csv)). This should be read as a narrow, consistent lead rather than a clear win. It doesn't affect the choice, since a tie also goes to TFT.
 
 ## Scores
 
@@ -54,7 +56,7 @@ The LightGBM return row is the cross-sectional model, and the variance columns u
 | Fold | QLIKE: TFT | PatchTST | LightGBM | Pooled HAR | IC: TFT | PatchTST | Coverage: TFT | PatchTST |
 |---|---|---|---|---|---|---|---|---|
 | 2019 | 0.455 | 0.473 | 0.440 | 0.487 | 0.017 | 0.066 | 90.2% | 90.6% |
-| 2020 | 0.676 | 0.705 | 0.758 | 0.679 | 0.034 | 0.055 | 88.3% | 86.4% |
+| 2020 | 0.676 | 0.705 | 0.758 | 0.679 | 0.034 | 0.055 | 88.3% | 86.5% |
 | 2021 | 0.391 | 0.413 | 0.387 | 0.408 | 0.032 | 0.005 | 90.8% | 92.0% |
 | 2022 | 0.426 | 0.456 | 0.421 | 0.463 | −0.003 | −0.085 | 84.5% | 84.1% |
 
@@ -147,3 +149,5 @@ TFT's top-8 clears the random control by 0.004 and loses its lead over equal wei
 ## Status of gate B0
 
 B0's comparison is complete: the deep model was run on the same folds and scored against the bar. The result is that it doesn't clear the full bar, so the simpler models stay the default. Calibration and the ex-ante Sharpe remain open in Step 2.
+
+The jury rescoring preserves checkpoints, mean forecasts and realised-variance forecasts, while correcting Student-t ensemble moments and risk-free interval alignment. Numerical tables were regenerated; the primary confidence interval is now even closer to zero. Model selection and the failed full acceptance bar are unchanged.

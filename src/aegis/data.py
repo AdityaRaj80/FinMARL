@@ -26,7 +26,10 @@ def dev_end():
 
 
 def check_dev_cutoff(until):
-    if pd.Timestamp(until) > dev_end():
+    cut = pd.Timestamp(until)
+    if pd.isna(cut):
+        raise DevelopmentOnlyError("A missing cutoff cannot protect the frozen periods")
+    if cut > dev_end():
         raise DevelopmentOnlyError(f"{until} is after the end of validation ({dev_end().date()})")
 
 

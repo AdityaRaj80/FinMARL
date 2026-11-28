@@ -1,5 +1,7 @@
 # Price-Only Baselines
 
+> Jury review (2026-11-28): the frozen stock cohort is selection-biased. An additional 60 historical constituents with usable 2015 prices were excluded through a current-member sector lookup, beyond 111 missing-history names. All results here are conditional on that legacy cohort, not an unbiased historical-universe evaluation. See [jury review](jury_review.md).
+
 **Date:** 2026-10-30 · **Reproduce:** `python scripts/build_riskfree.py && python scripts/run_baselines.py` · **Tests:** `python -m pytest`
 **Tables:** `reports/baselines/*.csv` · **Data used:** 2015-01-02 to 2022-12-30. Nothing from 2023 onward was read.
 
@@ -120,7 +122,7 @@ Equal weight, at Sharpe 0.62, stays the main benchmark. If nothing clears the st
 
 ## Checks
 
-- 50 automated tests pass, covering label timing, feature leakage, purging, costs, cash, position limits and Sharpe arithmetic.
+- The original baseline stage had 50 tests; the current jury suite has 146 passing tests, covering label timing, feature leakage, purging, costs, cash, position limits and Sharpe arithmetic.
 - **Future-data guard:** the loader raises an error for any date after 2022, and the baseline run asserts this again.
 - **Independent P&L reference:** on real data, a zero-cost strategy's weekly return matches the mean of its stocks' labels to 1e-9.
 - **Deliberate bug:** moving execution one day earlier made three tests fail, including that reference test.
@@ -139,3 +141,5 @@ Equal weight, at Sharpe 0.62, stays the main benchmark. If nothing clears the st
 ## Status of gate B0
 
 The baseline half is complete. B0 stays open until one deep model has been run on the same folds and compared with this bar.
+
+Jury rescoring corrected risk-free accrual alignment in Sharpe and paired bootstrap calculations. Cached forecasts were reused via `python scripts/run_baselines.py --portfolios-only`; no models were refitted or validation settings retuned. Portfolio rankings and the lack of demonstrated trading outperformance remain unchanged.

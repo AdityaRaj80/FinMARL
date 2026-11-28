@@ -82,7 +82,26 @@ def predict(model, panel, d, s, device):
 
 
 def ensemble(runs):
-    """Combine seeds: average means, variances and degrees of freedom."""
-    stack = {k: np.stack([r[k] for r in runs]) for k in ("mu", "sigma", "nu", "rv")}
-    return dict(mu=stack["mu"].mean(0), sigma=np.sqrt((stack["sigma"] ** 2).mean(0)),
-                nu=stack["nu"].mean(0), rv=stack["rv"].mean(0))
+    """Moment-match the equally weighted Student-t mixture to one Student-t.
+
+    ``sigma`` is a component's scale, not its standard deviation. The mixture
+    variance includes both component variance and disagreement between means.
+    We retain mean degrees of freedom as an approximation to the mixture shape,
+    then choose its scale to preserve the mixture's mean and variance exactly.
+    ``rv`` is a separate realised-variance forecast and is averaged independently.
+    """
+    if not runs:
+        raise ValueError("At least one forecast is required")
+    keys = ("mu", "sigma", "nu", "rv")
+    components = [np.broadcast_arrays(*(np.asarray(r[k], dtype=np.float64) for k in keys)) for r in runs]
+    stack = {k: np.stack([r[i] for r in components]) for i, k in enumerate(keys)}
+    if not all(np.isfinite(v).all() for v in stack.values()):
+        raise ValueError("Ensemble forecasts must be finite")
+    if not ((stack["sigma"] > 0).all() and (stack["nu"] > 2).all() and (stack["rv"] > 0).all()):
+        raise ValueError("Positive scales/variances and degrees of freedom above two are required")
+    mean = stack["mu"].mean(0)
+    nu = stack["nu"].mean(0)
+    within = stack["sigma"] ** 2 * stack["nu"] / (stack["nu"] - 2)
+    variance = within.mean(0) + ((stack["mu"] - mean) ** 2).mean(0)
+    scale = np.sqrt(variance * (nu - 2) / nu)
+    return dict(mu=mean, sigma=scale, nu=nu, rv=stack["rv"].mean(0))

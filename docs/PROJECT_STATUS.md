@@ -10,7 +10,9 @@ AEGIS (Adaptive Evidence-Gated Intelligence System) is an applied AI/ML portfoli
 
 All trading is paper trading. There are no broker connections, leverage or short positions.
 
-**Where we are:** the data foundation, price-only baselines, deep-forecaster comparison, calibration implementation and first news experiments are finished. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md).
+**Jury verdict (2026-11-28):** code and mathematical defects were identified and repaired, but the frozen stock universe is retrospectively selected. Sixty historical constituents with available prices were excluded through a current-member sector lookup, beyond the 111 missing-history names. All existing research results are conditional on that legacy cohort. A valid historical-sector source and a new experiment are still required for an unbiased-universe claim. [Full review](../reports/jury_review.md).
+
+**Where we are:** the data pipelines, price-only baselines, forecaster comparison, calibration and first news experiments are implemented and scored. Historical cohort validity and source-date validation remain open. Rolling calibration improves TFT's 2022 90% interval coverage from 84.5% to 87.3%, still below target. FinBERT late fusion and the stock-aware impact head failed the primary news gate. LightGBM's small news-feature gain is matched by simple count/event features. LightGBM and pooled HAR stay the default; no trading-value claim is supported. The independent date audit remains open on 118 of 120 rows. See [reproducibility](../reports/reproducibility.md), [calibration](../reports/calibration.md) and [news results](../reports/news.md).
 
 `plan.md` remains the reference design, but it isn't binding. Section 2.9 lists where the project has deliberately moved away from it.
 
@@ -20,9 +22,9 @@ All trading is paper trading. There are no broker connections, leverage or short
 
 | Stage | Plan gate | Status | Evidence |
 |---|---|---|---|
-| Data audit | F0 | **Passed with independent review open** (2 dates corroborated; 118 pending) | [data_audit.md](../reports/data_audit.md) |
+| Data audit | F0 | **Source-date risks open** (118 checks pending; 11 exact-clock rows disputed) | [data_audit.md](../reports/data_audit.md) |
 | News source after 2023 | G0 | **Passed for a non-commercial prototype** | [source_decision.md](../reports/source_decision.md) |
-| Universe | Universe gate | **Done** | [universe_selection.md](../reports/universe_selection.md) |
+| Universe | Universe gate | **Historical selection invalid; legacy cohort frozen** | [universe_selection.md](../reports/universe_selection.md) |
 | Splits | — | **Done** | [splits.yaml](../configs/splits.yaml) |
 | Canonical tables | — | **Done** | [data_tables.md](../reports/data_tables.md) |
 | Price-only baselines | B0 | **Done** | [baselines.md](../reports/baselines.md) |
@@ -78,7 +80,7 @@ Tested Alpaca's Benzinga feed with free paper-trading keys. The first test cover
 
 The original 12 hand-picked stocks were replaced, because a list chosen in 2026 contains known winners. AMD wasn't in the S&P 500 at the end of 2015, and NVDA ranked only 166th by 2015 liquidity.
 
-**Rule**, implemented in [build_universe.py](../scripts/build_universe.py):
+**Legacy rule** that produced the frozen cohort (the jury found the sector lookup used current constituents and classifications). The corrected [builder](../scripts/build_universe.py) now requires a complete dated historical-sector CSV and will not silently regenerate this cohort:
 1. Rebuild the S&P 500 as of 2015-12-31 from a pinned Wikipedia revision by undoing 230 later changes. That gives 509 members.
 2. Rank them by 2015 average daily dollar volume, using one share class per company.
 3. Take the top 2 in each of the 11 sectors, then fill to 25 by liquidity.
@@ -100,7 +102,7 @@ The original 12 hand-picked stocks were replaced, because a list chosen in 2026 
 
 **Reserves, in order:** T, DIS, WFC, CMCSA, JNJ. **Benchmarks:** SPY, QQQ, IWM, TLT, GLD. **News aliases:** FB→META, PCLN→BKNG, DWDP→DD, GOOG→GOOGL.
 
-**Remaining bias:** 111 of the 509 members have no free Yahoo history, most because they were later acquired or delisted. So the universe is much fairer than before but not bias-free. The equal-weight portfolio of these 25 stocks is therefore the main benchmark, not SPY alone. Names are never swapped because of results.
+**Remaining bias:** 111 of the 509 members have no free Yahoo history, most because they were later acquired or delisted. The jury also found that 60 members with usable 2015 prices were excluded solely because current-member sector labels were absent. The selected names use retrospective sector classifications. This cohort cannot be called an unbiased point-in-time universe. The equal-weight portfolio of these 25 stocks is therefore the main benchmark, not SPY alone. Names are never swapped because of results.
 
 ### 2.5 Splits
 
@@ -136,7 +138,7 @@ Development uses expanding folds that validate on 2019, 2020, 2021 and finally 2
 
 [build_news.py](../scripts/build_news.py) writes `data/processed/news.parquet` and `news_daily.parquet`:
 - **346,364 rows**, one per article and ticker: 216,470 from Alpaca and 129,894 from FNSPID.
-- **278,754 unique source articles** (162,961 Alpaca, 115,793 FNSPID). After removing FNSPID copies of Alpaca articles, 265,556 remain.
+- **278,754 unique source articles** (162,961 Alpaca, 115,793 FNSPID). After removing FNSPID copies of Alpaca articles, 265,583 remain after the jury canonical-flag repair.
 - FNSPID's last eligible session is 2023-12-18; Alpaca runs to 2026-10-28.
 - `news_daily.parquet` has 74,325 rows: one per ticker and session, with article counts and a `news_missing` flag.
 
@@ -171,7 +173,7 @@ Every canonical earnings-result headline that names its issuer was matched to th
 | Earnings-date notice | 2 |
 | Unverified | 1 |
 
-**Result: 0 confirmed leaks.** The unverified row is a FNSPID JPMorgan headline dated eight days before the release. It has no body, so it can't be checked either way.
+**Result of the original earnings subset: 0 confirmed leaks; this does not establish blanket source safety.** The jury subsequently found 11 exact FNSPID records across seven stories with an unresolved eight-hour clock disagreement against Alpaca. The primary Alpaca-only experiments do not use them. A reopened GILD earnings record was safely after its cached SEC filing; no newly confirmed earnings leak was found. The unverified row is a FNSPID JPMorgan headline dated eight days before the release. It has no body, so it can't be checked either way.
 
 ### 2.9 Where the project differs from `plan.md`
 
@@ -207,7 +209,7 @@ The report fixes [the bar for later models](../reports/baselines.md#the-bar-for-
 | `configs/` | Universe, splits, forecaster comparison and news experiment settings |
 | `scripts/` | Audit, SEC check, Alpaca pull, universe, price, news and risk-free builders, baseline runner |
 | `src/aegis/` | Data access, price/news features, splits, backtest, metrics, baseline/deep models, training, calibration and news heads |
-| `tests/` | 105 automated tests |
+| `tests/` | 146 automated tests after jury regressions |
 | `reports/` | `data_audit.md`, `source_decision.md`, `universe_selection.md`, `data_tables.md`, `baselines.md`, plus check tables in `reports/data_audit/`, `reports/data_tables/` and `reports/baselines/` |
 | `data/external/` | Alpaca files (480), SEC filings cache, universe inputs, frozen Yahoo snapshot |
 | `data/interim/fnspid/` | FNSPID subset for the current universe |
@@ -219,7 +221,7 @@ The report fixes [the bar for later models](../reports/baselines.md#the-bar-for-
 
 ### 2.12 Reproducibility, calibration and first news experiment
 
-The 2026-11-28 work repaired input paths, ticker/alias defaults and source hashes; added the data/model rights register and news timing tests; implemented causal calibration and expected log-return Sharpe; and evaluated frozen FinBERT and stock-aware impact features. The primary news gate failed. See the three linked reports at the top for exact methods, evidence, remaining checks and limitations. The 2023 market holdout remains unused.
+The initial 2026-11-28 work repaired input paths, ticker/alias defaults and source hashes; added the data/model rights register and news timing tests; implemented causal calibration and expected log-return Sharpe; and evaluated frozen FinBERT and stock-aware impact features. The primary news gate failed. See the three linked reports at the top for exact methods, evidence, remaining checks and limitations. The 2023 market holdout remains unused.
 
 ## 3. Detailed architecture
 
@@ -232,7 +234,7 @@ This section includes both implemented components and the target design. The sta
 3. **Each layer must earn its place.** Each one is compared with something simpler, and a layer that loses is dropped or kept only as an explanation.
 4. **Hard limits sit outside learning.** RL can't change risk limits, data rights, evidence rules or which model is promoted.
 5. **Missing is not neutral.** No news stays explicitly missing and is never coded as neutral sentiment.
-6. **Report honestly.** A failed gate gets reported as it is. Model-implied Sharpe is never presented as realised performance.
+6. **Report honestly.** Existing measurements are conditional on the biased legacy cohort. A failed gate gets reported as it is. Model-implied Sharpe is never presented as realised performance.
 
 ### 3.2 System overview
 
@@ -619,7 +621,7 @@ Results and the bar for later models are in [baselines.md](../reports/baselines.
 
 | Risk | Status |
 |---|---|
-| Hindsight in the stock list | Reduced by the fixed rule, not removed; 111 members have no free data |
+| Hindsight in the stock list | Material unresolved selection bias: 111 members lack history; 60 additional history-available members were excluded by the current-sector lookup |
 | Future information in the data | No confirmed leaks; one row unverified; `edited_after_1h` bodies need care |
 | Prices alone show no reliable return signal | Measured in the baselines; later layers must beat a shuffled control |
 | News may add nothing | Tested late fusion failed; count/event features help a little, while FinBERT sentiment adds no demonstrated value |

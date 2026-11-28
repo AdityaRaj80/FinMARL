@@ -70,11 +70,31 @@ def test_predict_returns_positive_scale_and_variance_for_every_row():
     assert (out.sigma > 0).all() and (out.rv > 0).all() and (out.nu > 2).all()
 
 
-def test_ensemble_averages_means_and_variances():
+def test_ensemble_preserves_student_t_mixture_mean_and_variance():
     runs = [dict(mu=np.array([0.0]), sigma=np.array([1.0]), nu=np.array([4.0]), rv=np.array([1.0])),
             dict(mu=np.array([0.2]), sigma=np.array([3.0]), nu=np.array([6.0]), rv=np.array([3.0]))]
     e = ensemble(runs)
     assert e["mu"][0] == pytest.approx(0.1)
-    assert e["sigma"][0] == pytest.approx(np.sqrt(5.0))
+    # Component variances: 1^2 * 4/(4-2) = 2 and 3^2 * 6/(6-2) = 13.5.
+    # Add variance of the component means: mean((0 - .1)^2, (.2 - .1)^2) = .01.
+    mixture_variance = (2.0 + 13.5) / 2 + 0.01
+    represented_variance = e["sigma"][0] ** 2 * e["nu"][0] / (e["nu"][0] - 2)
+    assert represented_variance == pytest.approx(mixture_variance)
     assert e["nu"][0] == pytest.approx(5.0)
     assert e["rv"][0] == pytest.approx(2.0)
+
+
+def test_ensemble_accounts_for_disagreement_between_precise_seeds():
+    runs = [dict(mu=np.array([m]), sigma=np.array([0.01]), nu=np.array([6.0]), rv=np.array([0.001]))
+            for m in [-0.1, 0.1]]
+    e = ensemble(runs)
+    assert e["sigma"][0] ** 2 * 6 / 4 == pytest.approx(0.01015)
+
+
+def test_a_single_component_is_unchanged_and_infinite_variance_is_rejected():
+    run = dict(mu=np.array([0.01]), sigma=np.array([0.02]), nu=np.array([5.0]), rv=np.array([0.001]))
+    e = ensemble([run])
+    for key, value in run.items():
+        np.testing.assert_allclose(e[key], value)
+    with pytest.raises(ValueError):
+        ensemble([run | {"nu": np.array([2.0])}])

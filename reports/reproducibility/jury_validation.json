@@ -1,0 +1,63 @@
+{
+  "checked_on": "2026-11-28",
+  "jury_reviewers": [
+    "data and temporal provenance",
+    "financial/statistical mathematics",
+    "news controls and artifacts"
+  ],
+  "lead_role": "integration and independent counterexamples",
+  "tests": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "146",
+    "time": "37.000"
+  },
+  "python_syntax_files": 48,
+  "pip_check": "passed",
+  "raw_fnspid_hashes_verified": 3,
+  "legacy_cohort_unrepaired": true,
+  "additional_history_available_candidates_excluded": 60,
+  "independent_dates_corroborated": 2,
+  "independent_dates_pending": 118,
+  "canonical_fnspid_rows_repaired": 33,
+  "primary_alpaca_rows_changed": 0,
+  "math_checks": {
+    "forecaster_rows_per_family": 25200,
+    "mixture_moment_tolerance": 1e-12,
+    "expected_sharpe_values_reproduced": 73800,
+    "expected_sharpe_tolerance": 1e-12,
+    "active_calibration_labels_matured": true
+  },
+  "frozen_2023_model_evaluation_run": false,
+  "packages": {
+    "numpy": "2.4.6",
+    "pandas": "3.0.3",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.13.1",
+    "lightgbm": "4.6.0",
+    "pytest": "9.1.1"
+  },
+  "unresolved_fnspid_clock_rows": 11,
+  "unresolved_fnspid_clock_stories": 7,
+  "news_rescoring_completed": true,
+  "matched_controls_completed": true,
+  "news_independent_check": {
+    "families": 10,
+    "scored_rows_per_family": 24600,
+    "all_saved_metrics_tolerance": 5.01e-07,
+    "all_stop_feature_prediction_fingerprints_valid": true,
+    "duplicate_keys": 0,
+    "post_2022_prediction_dates": 0
+  },
+  "matched_controls_lead_independent_check": {
+    "models": 6,
+    "scored_rows_per_model": 24600,
+    "bootstrap_samples": 2000,
+    "block_sessions": 20,
+    "gap_and_ci_tolerance": 5.01e-07,
+    "verdict": "all reproduce; final gate complete and false"
+  },
+  "news_gate_passed": false
+}

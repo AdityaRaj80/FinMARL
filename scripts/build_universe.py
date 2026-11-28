@@ -15,6 +15,8 @@ acquired or delisted have no free Yahoo history and drop out at step 2; they are
 """
 
 import io
+import argparse
+import hashlib
 import json
 import time
 import urllib.request
@@ -51,7 +53,10 @@ def members_as_of():
     names = dict(zip(cur.Symbol, cur.Security)) | dict(zip(after.rem_t, after.rem_n))
     df = pd.DataFrame({"ticker": sorted(members)})
     df["name"] = df.ticker.map(names)
-    df["sector"] = df.ticker.map(dict(zip(cur.Symbol, cur["GICS Sector"])))
+    # Current-sector lookup formerly excluded historical constituents absent from
+    # this revision. Preserve it only as diagnostic evidence, never selection input.
+    df["sector_current_snapshot"] = df.ticker.map(dict(zip(cur.Symbol, cur["GICS Sector"])))
+    df["sector"] = pd.NA
     df["still_member"] = df.ticker.isin(cur.Symbol)
     return df
 
@@ -71,6 +76,7 @@ def liquidity(df):
 
 
 def select(df):
+    validate_historical_sectors(df)
     ok = df[(df.days_2015 >= 200) & df.sector.notna() & ~df.ticker.isin(SECOND_CLASS)]
     ok = ok.sort_values("adv_2015_musd", ascending=False).copy()
     ok["rank_in_sector"] = ok.groupby("sector").cumcount() + 1
@@ -79,6 +85,27 @@ def select(df):
     fill = rest.head(N_TOTAL - len(picks)).assign(reason="liquidity fill")
     reserve = rest.iloc[len(fill):len(fill) + N_RESERVE].assign(reason="reserve")
     return pd.concat([picks, fill, reserve])
+
+
+def validate_historical_sectors(frame):
+    required = {"sector", "sector_as_of", "sector_source"}
+    if not required.issubset(frame):
+        raise ValueError("Historically sourced sectors are required; current-constituent sectors cannot select a historical cohort")
+    dates = pd.to_datetime(frame.sector_as_of, errors="coerce")
+    if (dates.isna().any() or (dates > pd.Timestamp(AS_OF)).any()
+            or frame.sector.fillna("").astype(str).str.strip().eq("").any()
+            or frame.sector_source.fillna("").astype(str).str.strip().eq("").any()):
+        raise ValueError("Every historical constituent needs a nonempty sector, dated source and classification known by the selection date")
+
+
+def attach_historical_sectors(frame, path):
+    labels = pd.read_csv(path, dtype=str)
+    required = ["ticker", "sector", "sector_as_of", "sector_source"]
+    if not set(required).issubset(labels) or labels.ticker.duplicated().any():
+        raise ValueError("Historical sector CSV requires unique ticker, sector, sector_as_of and sector_source columns")
+    result = frame.drop(columns="sector", errors="ignore").merge(labels[required], on="ticker", how="left", validate="one_to_one")
+    validate_historical_sectors(result)
+    return result
 
 
 def price_gate(tickers):
@@ -92,7 +119,11 @@ def price_gate(tickers):
 
 
 def main():
-    df = liquidity(members_as_of())
+    parser = argparse.ArgumentParser(description="Select a new cohort only with independently sourced historical sectors. The existing frozen cohort is legacy and must not be silently rebuilt.")
+    parser.add_argument("--historical-sectors", type=Path, required=True,
+                        help="CSV with ticker, sector, sector_as_of and sector_source for every historical member")
+    args = parser.parse_args()
+    df = liquidity(attach_historical_sectors(members_as_of(), args.historical_sectors))
     df.to_csv(OUT / f"sp500_{AS_OF}.csv", index=False)
     sel = select(df)
     gate = price_gate(sel.ticker.tolist())
@@ -104,7 +135,10 @@ def main():
     print(f"\n{len(df)} members on {AS_OF}; {len(gone)} without free 2015 history (survivorship hole):")
     print(", ".join(gone.ticker))
     (OUT / "selection_meta.json").write_text(json.dumps(
-        {"wiki_revid": REVID, "as_of": AS_OF, "members": len(df), "no_history": gone.ticker.tolist()}, indent=1))
+        {"wiki_revid": REVID, "as_of": AS_OF, "members": len(df), "no_history": gone.ticker.tolist(),
+         "historical_sector_file": str(args.historical_sectors),
+         "historical_sector_sha256": hashlib.sha256(args.historical_sectors.read_bytes()).hexdigest(),
+         "legacy_cohort": False}, indent=1))
 
 
 if __name__ == "__main__":

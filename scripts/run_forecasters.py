@@ -23,7 +23,7 @@ from scipy import stats as sps
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
-from aegis.backtest import annual_sharpe, simulate  # noqa: E402
+from aegis.backtest import annual_sharpe, excess_returns, simulate  # noqa: E402
 from aegis.data import PROCESSED, load_prices, load_riskfree, splits, universe  # noqa: E402
 from aegis.deep import PatchTST, TFT  # noqa: E402
 from aegis.features import make_labels, price_features  # noqa: E402
@@ -246,13 +246,13 @@ def score():
     ew_costs = pd.read_csv(ROOT / "reports" / "baselines" / "cost_sensitivity.csv", index_col=0).loc["equal_weight"]
     from aegis.models import equal_weight_targets
     base_r = simulate(equal_weight_targets(dates, tickers, MONTHLY), opens, rf, BASE_COST_BPS, **run).returns
-    base_x = base_r - rf.reindex(base_r.index)
+    base_x = excess_returns(base_r, rf)
     table, costs, yearly = {}, [], {}
     for n in names:
         for key, t in strategies(oos, n, sector, opens, rf).items():
             res = simulate(t, opens, rf, BASE_COST_BPS, **run)
             row = stats(res, rf, spy_ret)
-            x = pd.DataFrame({"a": res.returns - rf.reindex(res.returns.index), "b": base_x}).dropna()
+            x = pd.DataFrame({"a": excess_returns(res.returns, rf), "b": base_x}).dropna()
             sr = lambda d: (d.a.mean() / d.a.std() - d.b.mean() / d.b.std()) * np.sqrt(252)  # noqa: E731
             row["sharpe_minus_ew"], (row["lo"], row["hi"]) = sr(x), block_bootstrap_ci(x, sr, seed=SEED)
             x10 = simulate(t, opens, rf, 10, **run).returns

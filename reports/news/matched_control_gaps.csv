@@ -1,7 +1,7 @@
 candidate,reference,primary_gap,lo,hi
-lgbm_news,lgbm_counts_only,0.000586,-0.001038,0.00225
-lgbm_news,lgbm_stocks,-0.002773,-0.005351,-0.000429
-lgbm_news,lgbm_time,-0.002248,-0.004614,-5.5e-05
-finbert,tft_counts_only,0.001407,0.000198,0.002706
-finbert,tft_stocks,0.02059,0.010945,0.03068
-finbert,tft_time,0.008684,0.004084,0.013748
+lgbm_news,lgbm_counts_only,0.000597,-0.001026,0.002266
+lgbm_news,lgbm_stocks,-0.002771,-0.005345,-0.000434
+lgbm_news,lgbm_time,-0.002243,-0.004604,-5.9e-05
+finbert,tft_counts_only,0.001405,0.000197,0.002705
+finbert,tft_stocks,0.020683,0.011081,0.030807
+finbert,tft_time,0.008976,0.004358,0.014062

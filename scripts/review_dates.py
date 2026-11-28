@@ -5,6 +5,7 @@ independent_date, verdict and reviewer fields; reruns preserve those fields.
 """
 
 import json
+import hashlib
 import argparse
 import re
 import urllib.request
@@ -16,6 +17,34 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "reports/data_audit/manual_date_review.csv"
+IDENTITY_COLUMNS = ["source_file", "canonical_ticker", "original_symbol", "published_raw", "title", "url"]
+REVIEW_COLUMNS = ["independent_date", "verdict", "reviewer", "evidence_url", "note"]
+
+
+def review_keys(frame):
+    """Evidence belongs to an article identity, never its position in a sample."""
+    missing = set(IDENTITY_COLUMNS) - set(frame)
+    if missing:
+        raise ValueError(f"Date-review identity columns are missing: {sorted(missing)}")
+    values = frame[IDENTITY_COLUMNS].fillna("").astype(str)
+    return values.apply(lambda row: hashlib.sha256(json.dumps(row.tolist(), ensure_ascii=True).encode()).hexdigest(), axis=1)
+
+
+def restore_reviews(sample, old):
+    sample = sample.copy()
+    sample["review_key"] = review_keys(sample)
+    old = old.copy()
+    keys = review_keys(old)
+    if "review_key" in old and not old.review_key.eq(keys).all():
+        raise ValueError("Saved review identity fields changed; existing evidence must be reviewed again")
+    old["review_key"] = keys
+    duplicates = old[old.review_key.duplicated(keep=False)]
+    if len(duplicates) and duplicates.groupby("review_key")[REVIEW_COLUMNS].nunique(dropna=False).gt(1).any().any():
+        raise ValueError("Conflicting saved reviews for the same article identity")
+    old = old.drop_duplicates("review_key").set_index("review_key")
+    for column in REVIEW_COLUMNS:
+        sample[column] = sample.review_key.map(old[column]).fillna(sample[column])
+    return sample
 
 
 def main():
@@ -30,10 +59,9 @@ def main():
     sample["reviewer"] = ""
     sample["evidence_url"] = sample.url
     sample["note"] = "A headline date or eligibility check alone does not independently verify the publisher's date."
+    sample["review_key"] = review_keys(sample)
     if OUT.exists():
-        old = pd.read_csv(OUT).set_index("review_id")
-        for col in ["independent_date", "verdict", "reviewer", "evidence_url", "note"]:
-            sample[col] = sample.review_id.map(old[col]).fillna(sample[col])
+        sample = restore_reviews(sample, pd.read_csv(OUT))
     evidence_path = ROOT / "data/interim/date_review_evidence.json"
     if args.fetch:
         def fetch(url):

@@ -1,5 +1,7 @@
 # Universe Selection — Point-in-Time, Pre-Registered
 
+> Jury review (2026-11-28): the frozen stock cohort is selection-biased. An additional 60 historical constituents with usable 2015 prices were excluded through a current-member sector lookup, beyond 111 missing-history names. All results here are conditional on that legacy cohort, not an unbiased historical-universe evaluation. See [jury review](jury_review.md).
+
 **Date:** 2026-10-29 · **Reproduce:** `python scripts/build_universe.py` · **Config:** `configs/universe.yaml`
 **Tables:** `reports/universe_selection.csv`, `reports/data_audit/universe_news_coverage.csv`, `data/external/universe/sp500_2015-12-31.csv`
 

@@ -15,6 +15,16 @@ from aegis.data import PROCESSED, check_dev_cutoff, load_prices, load_riskfree
 from aegis.features import make_labels
 
 
+def available_annual_yield(rf, decision_dates):
+    """Use the previous session's quote as the conservative availability rule.
+
+    The frozen FRED table has observation dates, not verified release timestamps
+    or real-time vintages. Its current-day quote is therefore not assumed to have
+    arrived before the 17:00 decision. This does not change backtest cash accrual.
+    """
+    return rf.rf_annual.sort_index().shift(1).reindex(decision_dates).to_numpy()
+
+
 def calibrate(frame, names, rf, sessions):
     """A fold can use only scored residuals whose labels finish before it begins."""
     out = frame.copy()
@@ -32,13 +42,13 @@ def calibrate(frame, names, rf, sessions):
                              first_prediction=str(g.date.min().date())))
         scale, nu = out[f"{name}_cal_scale"], out[f"{name}_nu"]
         out[f"{name}_cal_std"] = student_std(scale, nu)
-        # Both the yield observed at decision time and the future session calendar are known at t.
+        # Use a conservative quote already observed before t, plus the known session calendar.
         pos = sessions.get_indexer(out.date)
         valid = (pos >= 0) & (pos + 6 < len(sessions))
         days = np.full(len(out), np.nan)
         days[valid] = (sessions[pos[valid] + 6] - sessions[pos[valid] + 1]).days
-        current_yield = rf.rf_annual.reindex(out.date).to_numpy()
-        rf_log = np.log1p(current_yield * days / 365)
+        known_yield = available_annual_yield(rf, out.date)
+        rf_log = np.log1p(known_yield * days / 365)
         out[f"{name}_expected_log_sharpe"] = expected_sharpe(out[f"{name}_mu"], scale, nu, rf_log)
     return out, pd.DataFrame(rows)
 
@@ -119,7 +129,7 @@ def main():
         comparison="prior completed folds, pooled Student-t scale NLL (initial diagnostic; did not improve TFT)",
         first_fold="identity until 126 unique sessions of out-of-sample labels mature", frozen_test_read=False,
         status="rolling method added after the pooled diagnostic; development research, no holdout validation",
-        expected_sharpe="log-return approximation, Student-t std, decision-time yield, 5 bps per side"), indent=2))
+        expected_sharpe="log-return approximation, Student-t std, previous-session yield, 5 bps per side"), indent=2))
     print(scores[(scores.fold == "all") | ((scores.fold == 2022) & (scores.model == "tft"))].round(5).to_string(index=False), flush=True)
 
 

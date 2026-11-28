@@ -1,14 +1,58 @@
 {
   "primary_candidate": "finbert",
   "reference": "no_news",
-  "passed": false,
   "primary_gap": {
     "model": "finbert",
     "reference": "no_news",
-    "primary_gap": 0.021626004581214966,
-    "lo": 0.011928599958692129,
-    "hi": 0.03187590440292037
+    "primary_gap": 0.021610103081393748,
+    "lo": 0.011914089153978439,
+    "hi": 0.03186125976147053,
+    "no_worse_nll_and_qlike": false,
+    "passed": false
   },
+  "primary_contrast_passed": false,
+  "raw_tft_gap": {
+    "model": "finbert",
+    "reference": "raw_tft",
+    "primary_gap": 0.17934344958938117,
+    "lo": 0.11233851334295221,
+    "hi": 0.26070753751286574,
+    "no_worse_nll_and_qlike": false,
+    "passed": false
+  },
+  "raw_tft_comparison_passed": false,
+  "matched_controls_status": "complete",
+  "matched_control_checks": [
+    {
+      "model": "finbert",
+      "reference": "tft_stocks",
+      "primary_gap": 0.020683290921299984,
+      "lo": 0.011081119689551519,
+      "hi": 0.030806743174996622,
+      "no_worse_nll_and_qlike": false,
+      "passed": false
+    },
+    {
+      "model": "finbert",
+      "reference": "tft_time",
+      "primary_gap": 0.00897599542716217,
+      "lo": 0.004357603874726657,
+      "hi": 0.01406190217446135,
+      "no_worse_nll_and_qlike": false,
+      "passed": false
+    },
+    {
+      "model": "finbert",
+      "reference": "tft_counts_only",
+      "primary_gap": 0.001405308533584702,
+      "lo": 0.00019733887919114193,
+      "hi": 0.002704720396803215,
+      "no_worse_nll_and_qlike": false,
+      "passed": false
+    }
+  ],
+  "matched_controls_passed": false,
+  "passed": false,
   "architecture": "frozen TFT plus Ridge late fusion, not end-to-end retraining",
   "impact": "rule-assisted event taxonomy; needs independent human label validation",
   "frozen_test_read": false,

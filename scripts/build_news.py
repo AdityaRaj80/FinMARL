@@ -129,12 +129,21 @@ def annotate(news, sessions):
 
 
 def cross_source_dups(news):
+    if not {"eligible_at_utc", "updated_utc"}.issubset(news):
+        raise ValueError("Cross-source deduplication requires eligibility and stored-version update timestamps")
     news["title_norm"] = norm_title(news.headline)
-    a = news.loc[news.source == "alpaca", ["news_id", "ticker", "title_norm", "published_utc"]]
-    f = news.loc[news.source == "fnspid", ["news_id", "ticker", "title_norm", "published_utc"]].reset_index()
+    a = news.loc[news.source == "alpaca", ["news_id", "ticker", "title_norm", "published_utc", "eligible_at_utc", "updated_utc"]].copy()
+    a["version_available_utc"] = a.updated_utc.fillna(a.published_utc)
+    f = news.loc[news.source == "fnspid", ["news_id", "ticker", "title_norm", "published_utc", "eligible_at_utc"]].reset_index()
     m = f.merge(a, on=["ticker", "title_norm"], suffixes=("", "_alp"))
     m = m[(m.title_norm.str.len() > 20)
-          & ((m.published_utc - m.published_utc_alp).abs() <= pd.Timedelta(days=DUP_WINDOW_DAYS))]
+          & ((m.published_utc - m.published_utc_alp).abs() <= pd.Timedelta(days=DUP_WINDOW_DAYS))
+          & (m.eligible_at_utc_alp <= m.eligible_at_utc)
+          & (m.version_available_utc < m.eligible_at_utc)]
+    # A future arrival must not erase the FNSPID story from an earlier decision.
+    # Nor can a stored headline version last edited after the FNSPID decision.
+    # Alpaca remains the primary source; if it arrives later both historical
+    # decision records survive rather than retroactively rewriting the past.
     m = m.sort_values("published_utc_alp").drop_duplicates("index")
     news["dup_of"] = pd.Series(m.news_id_alp.values, index=m["index"].values).reindex(news.index)
     news["is_canonical"] = news.dup_of.isna()

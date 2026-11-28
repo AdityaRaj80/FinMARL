@@ -1,0 +1,11 @@
+{
+  "legacy_cohort": true,
+  "historical_cohort_repaired": false,
+  "frozen_universe_changed": false,
+  "sector_provenance": "Sector labels inherited from current constituents in the 2026 Wikipedia revision, not historically sourced 2015 classifications",
+  "available_history_excluded_for_missing_current_sector": 60,
+  "missing_current_sector_all_candidates": 160,
+  "selection_bias_note": "Former 2015 constituents with available 2015 history were silently excluded if absent from the current sector lookup. This is additional survivorship selection beyond missing Yahoo histories.",
+  "historical_members": 509,
+  "missing_price_history": 111
+}

@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from aegis.backtest import apply_limits, annual_sharpe, max_drawdown, simulate
+from aegis.backtest import apply_limits, annual_sharpe, excess_returns, max_drawdown, simulate
 
 
 def opens(values, tickers=("AAA", "BBB")):
@@ -103,9 +103,25 @@ def test_sector_cap_scales_names_in_that_sector():
 
 def test_sharpe_of_a_known_series():
     r = pd.Series([0.01, -0.01] * 500) + 0.001
-    rf = pd.Series(0.0, index=r.index)
+    rf = pd.Series(0.0, index=pd.RangeIndex(-1, len(r)))
     expected = 0.001 / r.std() * np.sqrt(252)
     assert annual_sharpe(r, rf) == pytest.approx(expected)
+
+
+def test_cash_excess_uses_the_start_of_the_interval_with_varying_rates():
+    px = opens([[100, 100]] * 6)
+    rf = pd.Series([0.001, 0.003, 0.002, 0.004, 0.001, 0.005], index=px.index)
+    targets = pd.DataFrame(0.0, index=px.index, columns=px.columns)
+    result = simulate(targets, px, rf, cost_bps=0)
+    np.testing.assert_allclose(excess_returns(result.returns, rf), 0, atol=1e-15)
+    assert np.isnan(annual_sharpe(result.returns, rf))
+
+
+def test_weekend_accrual_is_subtracted_from_mondays_return():
+    dates = pd.DatetimeIndex(['2022-01-07', '2022-01-10', '2022-01-11'])
+    rf = pd.Series([0.003, 0.001, 0.002], index=dates)
+    returns = pd.Series([0.013, 0.021], index=dates[1:])
+    np.testing.assert_allclose(excess_returns(returns, rf), [0.01, 0.02])
 
 
 def test_max_drawdown_of_a_known_path():

@@ -1,5 +1,7 @@
 # FNSPID Data Audit — Gate F0
 
+> Jury source-date qualification (2026-11-28): 118 original date checks remain unverified. Seven exact-timestamp FNSPID stories (11 records) disagree with Alpaca by eight hours, and the earlier unverified JPM case remains open. No newly confirmed earnings leak was found in the restored rows, but a blanket no-leak/source-safety claim is unsupported. Primary models use Alpaca only. See [jury review](jury_review.md).
+
 **Date:** 2026-10-29 · **Scope:** local FNSPID copy, filtered to the planned 12-name universe (+ FB/GOOG aliases) and 5 benchmarks
 **Reproduce:** `python scripts/build_fnspid_subset.py` then `python scripts/audit_fnspid.py` (~1 min total on this machine)
 **Detailed tables:** `reports/data_audit/*.csv`, `reports/data_audit/summary.json`
