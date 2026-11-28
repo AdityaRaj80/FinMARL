@@ -35,7 +35,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
 | MARL value | M0 | **Passes the declared rule, not promoted**: MAPPO's lower cost comes from holding less; it fails against the fixed rule scaled to its exposure | [marl.md](../reports/marl.md) |
 | Continual learning | A0 | **Passes the declared rule, not adopted**: drift retraining beats yearly but not never-retraining, and its promotion test let 3 of 6 sabotaged challengers through | [continual.md](../reports/continual.md) |
-| Public release | D0 | **Step 8a done** (API, dashboard, offline-tested live ingestion, four red-team demos held, drafts); 2023 test, live run and public release await decisions | [SCORECARD.md](SCORECARD.md) |
+| Public release | D0 | **Not met yet**. Done: API, dashboard, offline-tested live ingestion, four red-team demos held, drafts, release README, and the 2023 and 2024–2026 held-out checks run once (no default changed). Open: live run, video, rights, public release | [SCORECARD.md](SCORECARD.md) |
 
 ---
 

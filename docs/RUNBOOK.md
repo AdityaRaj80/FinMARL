@@ -557,3 +557,40 @@ Windows Credential Manager.
 - **Files:** `src/aegis/data.py`, `scripts/run_baselines.py`, `scripts/run_external.py`, `tests/test_data.py`,
   `reports/external/PROTOCOL.md`, `reports/external/summary.json`, `reports/external.md`, `README.md`,
   `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Full check of the whole stack
+
+- **Ask:** the user asked for a full check of everything and a status. PR #5's title and description were also
+  updated, at the user's request, to cover the external check and the README.
+- **Fresh clone of `sussiboisource/release` (`4901ad4`)**, with `data/` linked in: 289 passed, 0 skipped.
+- **Every rerunnable pipeline rerun in the clone and compared with the committed outputs:**
+  - **`run_baselines.py`:** every committed CSV is unchanged, and `baseline_oos.parquet` is identical (25,200
+    rows).
+  - **`run_replay.py`:** written to a scratch ledger. All 1,213 records are identical; only the header's commit
+    id differs, by design, and with it the chain hashes and the file hash in `reports/replay/summary.json`.
+    Every figure is unchanged.
+  - **`run_marl.py --eval`:** all 38 ledgers reproduced byte for byte, and the reports and fixtures are
+    unchanged.
+  - **`run_continual.py`:** the registries reproduced byte for byte, and the reports are unchanged.
+  - **`redteam.py`:** all four held, and `reports/redteam.json` is unchanged.
+- **One-shot checks:**
+  - `run_test2023.py` and `run_external.py` both refuse to run again.
+  - Each protocol was committed before its results: 2023 `f50cb9a` then `baccfb6`; external `750462f` then
+    `4901ad4`. Each run came from its protocol commit.
+  - Both ledgers have valid chains and match the hashes in their summaries.
+- **Ledgers:** all 39 Step 5 and Step 6 ledgers and all 5 Step 7 registries verify.
+- **Privacy:**
+  - No file in any commit on any branch contains the user's email or an Alpaca key, and no `data/` file is
+    tracked.
+  - **Found:** the email *is* the git author and committer email on all 27 `sussiboisource` commits, because it
+    is the configured `user.email`. Those commits are pushed to the public `AdityaRaj80/FinMARL`, so it is
+    visible on GitHub. None is on `main`. Nothing was changed; the options went to the user.
+- **Docs:**
+  - 28 Markdown files had their relative links checked. The only broken link, in Aditya's original
+    PROJECT_STATUS text, points to a deliberately gitignored private review sheet.
+  - The stale D0 row in the status table was updated.
+- **PRs:** #2–#5 are open and stacked in order. #5 is mergeable; GitHub hadn't computed #2–#4 yet, but each
+  branch sits directly on its base.
+- **Slip in the check script, fixed:** the first baseline comparison failed on a POSIX path given to Windows
+  Python. It was redone with a Windows path.
+- **Files:** `docs/PROJECT_STATUS.md` (D0 row), `docs/RUNBOOK.md`.
