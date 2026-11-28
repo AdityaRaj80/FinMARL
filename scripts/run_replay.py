@@ -147,7 +147,8 @@ def main():
     decisions = decide(fc, sessions, tickers, rf, rag, issuers, versions)
 
     header = dict(script="scripts/run_replay.py", commit=git("rev-parse", "HEAD"),
-                  tracked_changes=bool(git("status", "--porcelain", "--untracked-files=no")),
+                  # inputs only: the replay's own outputs in reports/ must not change the next run's header
+                  code_changes=bool(git("status", "--porcelain", "--", "src", "scripts", "configs", "requirements*.txt")),
                   period=[str(sessions[0].date()), str(sessions[-1].date())],
                   params=dict(seeds=list(SEEDS), z=Z, top_k=TOP_K, every=EVERY, news_stale_days=NEWS_STALE.days, lgbm=LGBM),
                   data={p: sha(ROOT / p) for p in ["data/processed/prices.parquet", "data/processed/riskfree.parquet",
