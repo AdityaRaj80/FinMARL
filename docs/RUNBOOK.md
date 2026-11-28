@@ -349,7 +349,9 @@ Windows Credential Manager.
     bandit.
   - But MAPPO holds 12% gross against the fixed rule's 66%. The scaled fixed rule passes the same test
     against the full rule, and MAPPO fails against the scaled rule. Two of five MAPPO seeds never trade.
-  - **Decision:** MAPPO is not promoted, and the fixed rule stays the default. The 95% intervals on 2022 span
+  - **Decision (confirmed by the user):** MAPPO is not promoted, and the fixed rule stays the default.
+    `gate.json` still says `"default": "MAPPO"`, which is what the declared rule outputs on its own; this
+    decision overrides it. The 95% intervals on 2022 span
     3 to 4 Sharpe points.
 - **Verify:**
   - `python -m pytest -q` gives 246 passed. `tests/test_marl.py` includes the fixtures test: 900 decision

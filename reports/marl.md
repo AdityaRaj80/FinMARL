@@ -6,7 +6,8 @@ less, and the rule rewards that lower cost. A diagnostic run outside the gate sh
 just by holding less: the fixed rule shrunk to MAPPO's exposure also "matches at lower cost" against the full
 fixed rule, and **MAPPO fails against that shrunk rule**. On 2022 alone, 50 weekly returns can't tell any two
 rungs apart: every 95% interval on a Sharpe difference is about 3 to 4 Sharpe points wide. MAPPO is not
-promoted, and the fixed rule stays the default.
+promoted, and the fixed rule stays the default (confirmed by the user). `gate.json`'s `"default": "MAPPO"`
+is what the declared rule outputs on its own; this decision overrides it.
 
 Machine output: [`marl/gate.json`](marl/gate.json), [`marl/by_rung.csv`](marl/by_rung.csv),
 [`marl/results.csv`](marl/results.csv), [`marl/training_curves.csv`](marl/training_curves.csv).
