@@ -8,11 +8,12 @@ exactly cid <= cutoff_cid. Candidates are filtered before any scoring (H1) and
 keyword statistics come only from that prefix (H2). All SQL values are bound (H9).
 """
 import hashlib
+import json
 import re
+import sqlite3
 import time
 from pathlib import Path
 
-import duckdb
 import numpy as np
 import pandas as pd
 
@@ -60,15 +61,24 @@ def name_pattern(ticker: str) -> re.Pattern:
 
 
 class Retriever:
-    def __init__(self, db: Path = DB, cache: Path = RAG / "query_cache.duckdb",
+    """Many Retrievers, in one process or several, may share the index, the cache and the ledger.
+
+    The cache is SQLite (WAL) because DuckDB lets only one process open a file for writing. It holds
+    query vectors (H5) and whole results keyed by the corpus version, so a replay costs a lookup.
+    """
+
+    def __init__(self, db: Path = DB, cache: Path = RAG / "rag_cache.sqlite",
                  ledger: Path | None = RAG / "ledger.jsonl", embedder=None, dense: bool = True):
         self.con = connect(db, read_only=True)
-        self.cache = duckdb.connect(str(cache))
-        self.cache.execute("create table if not exists qvec (qh varchar, model varchar, vec float[], primary key (qh, model))")
+        self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
+        self.cache.execute("pragma journal_mode=wal")
+        self.cache.execute("create table if not exists qvec (qh text, model text, vec blob, primary key (qh, model))")
+        self.cache.execute("create table if not exists results (key text primary key, items text)")
         meta = dict(self.con.execute("select key, value from meta").fetchall())
         self.model = meta["embed_model"]
-        self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}"
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0
+        # vectors are added after a build, so their count is part of the version
+        self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}|{self.n_vectors}"
         self.ledger = Ledger(ledger) if ledger else None
         self._embedder = embedder  # tests pass a stub; otherwise loaded on first dense query
         u = universe()
@@ -77,16 +87,18 @@ class Retriever:
     # -- query vectors are cached, so replays are exact (H5) --
     def _qvec(self, query: str) -> np.ndarray:
         qh = hashlib.sha1(query.encode()).hexdigest()
-        row = self.cache.execute("select vec from qvec where qh = ? and model = ?", [qh, self.model]).fetchone()
-        if row:
-            return np.array(row[0], dtype=np.float32)
-        if self._embedder is None:
-            import torch
-            from sentence_transformers import SentenceTransformer
-            self._embedder = SentenceTransformer(self.model, device="cuda" if torch.cuda.is_available() else "cpu")
-        v = np.asarray(self._embedder.encode(BGE_QUERY + query, normalize_embeddings=True), dtype=np.float32)
-        self.cache.execute("insert or replace into qvec values (?, ?, ?)", [qh, self.model, v.tolist()])
-        return v
+        get = "select vec from qvec where qh = ? and model = ?"
+        row = self.cache.execute(get, [qh, self.model]).fetchone()
+        if row is None:
+            if self._embedder is None:
+                import torch
+                from sentence_transformers import SentenceTransformer
+                self._embedder = SentenceTransformer(self.model, device="cuda" if torch.cuda.is_available() else "cpu")
+            v = np.asarray(self._embedder.encode(BGE_QUERY + query, normalize_embeddings=True), dtype=np.float32)
+            # first writer wins, so every process uses the same vector for this query
+            self.cache.execute("insert or ignore into qvec values (?, ?, ?)", [qh, self.model, v.tobytes()])
+            row = self.cache.execute(get, [qh, self.model]).fetchone()
+        return np.frombuffer(row[0], dtype=np.float32)
 
     def _candidates(self, ticker: str, cutoff: pd.Timestamp, view: str, cut: int):
         lookback, rel = VIEWS[view]
@@ -133,20 +145,28 @@ class Retriever:
         cutoff = utc(cutoff)
         if not holdout:  # H8: the frozen test and external periods need an explicit request
             check_dev_cutoff(cutoff.tz_convert(NY).tz_localize(None).normalize())
-        cut = self.con.execute("select coalesce(max(cid), 0) from chunks where available_at <= ?", [cutoff]).fetchone()[0]
-        self.con.register("cand", self._candidates(ticker, cutoff, view, cut))
-        qterms = terms(query)
-        rrf = {}
-        for frame in (self._bm25(qterms, cut), self._dense(query)):
-            for rank, cid in enumerate(frame["cid"].tolist(), 1):
-                rrf[cid] = rrf.get(cid, 0.0) + 1.0 / (RRF_K + rank)
-        n_cand = self.con.execute("select count(*) from cand").fetchone()[0]
-        items = self._evidence(ticker, cutoff, view, qterms, rrf, k) if rrf else []
-        self.con.unregister("cand")
+        key = hashlib.sha256(json.dumps([self.version, ticker, cutoff.isoformat(), view, query, k]).encode()).hexdigest()
+        row = self.cache.execute("select items from results where key = ?", [key]).fetchone()
+        if row:
+            items, n_cand = json.loads(row[0]), None
+        else:
+            cut = self.con.execute("select coalesce(max(cid), 0) from chunks where available_at <= ?", [cutoff]).fetchone()[0]
+            self.con.register("cand", self._candidates(ticker, cutoff, view, cut))
+            qterms = terms(query)
+            rrf = {}
+            for frame in (self._bm25(qterms, cut), self._dense(query)):
+                for rank, cid in enumerate(frame["cid"].tolist(), 1):
+                    rrf[cid] = rrf.get(cid, 0.0) + 1.0 / (RRF_K + rank)
+            n_cand = self.con.execute("select count(*) from cand").fetchone()[0]
+            items = self._evidence(ticker, cutoff, view, qterms, rrf, k) if rrf else []
+            self.con.unregister("cand")
+            self.cache.execute("insert or ignore into results values (?, ?)", [key, json.dumps(items)])
+            items = json.loads(json.dumps(items))  # a hit and a miss return exactly the same objects
         if self.ledger:
             self.ledger.append({"agent": agent, "reason": reason, "ticker": ticker, "cutoff": cutoff.isoformat(),
                                 "view": view, "query": query, "k": k, "holdout": holdout, "corpus": self.version,
-                                "candidates": n_cand, "latency_ms": round(1000 * (time.time() - t0)),
+                                "candidates": n_cand, "cached": n_cand is None,
+                                "latency_ms": round(1000 * (time.time() - t0)),
                                 "results": [[i["chunk_id"], i["score"]] for i in items]})
         return items
 

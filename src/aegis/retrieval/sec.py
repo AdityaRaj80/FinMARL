@@ -9,7 +9,7 @@ import re
 import pandas as pd
 
 from .corpus import INJECTION, chunks, clean
-from .evidence import close, numbers
+from .evidence import METRICS, close
 from .index import RAG, connect
 from .search import utc
 
@@ -51,12 +51,37 @@ def _comparable(n: dict) -> float | None:
     return n["value"] * {"billion": 1000, "million": 1}[n["unit"]] if n["unit"] in ("billion", "million") else None
 
 
+FIGURE = re.compile(r"(\$\s?)?(\()?(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\)?\s?(billion|million)?(?![\w%])", re.I)
+# EPS to the cent, ignoring sign: releases write a loss as "loss of $0.15 per share". Revenue within 1%.
+SAME = {"eps": lambda a, b: abs(abs(a) - abs(b)) < 0.006, "revenue": lambda a, b: close(a, b, 0.01)}
+
+
+def figures(body: str) -> dict[str, list[float]]:
+    """Every figure a release states that could be an EPS (dollars and cents) or a revenue (in millions).
+
+    A release holds no analyst estimates, so no tagging is needed: what matters is whether the news
+    figure appears in it at all. Releases put the quarter's numbers in prose ("EPS increased 29% to
+    $2.11") and in tables stated in millions ("Total revenues $ 6,577").
+    """
+    out = {"eps": [], "revenue": []}
+    for dollar, neg, num, unit in FIGURE.findall(body):
+        v = float(num.replace(",", "")) * (-1 if neg else 1)
+        if unit:
+            out["revenue"].append(v * (1000 if unit.lower() == "billion" else 1))
+        elif "," in num:
+            out["revenue"].append(v)
+        elif dollar and "." in num and abs(v) < 1000:
+            out["eps"].append(v)
+    return out
+
+
 def verify(items: list[dict], ticker: str, cutoff, db=FDB) -> dict:
     """Check each item's reported EPS/revenue against the latest release available at the cutoff.
 
-    A value is verified if it matches any figure of that metric in the release (GAAP, adjusted,
-    segment...), contradicted if it matches none. Estimates are not checked. Adds `verification`
-    and filing conflicts to each item and returns the filing used.
+    A reported value is verified if the release states that figure anywhere (EPS to the cent, revenue
+    within 1%: GAAP, adjusted, tables...), contradicted if it doesn't. Estimates, prior periods and
+    annual figures are not checked. Adds `verification` and filing conflicts to each item and
+    returns the filing used.
     """
     cutoff = utc(cutoff)
     con = connect(db, read_only=True)
@@ -73,22 +98,18 @@ def verify(items: list[dict], ticker: str, cutoff, db=FDB) -> dict:
     doc_id, url, available, body = row
     if utc(available) > cutoff:  # last line of defence, as in retrieve()
         raise RuntimeError(f"point-in-time violation: {doc_id} available {available} after {cutoff}")
-    filed = {}
-    for n in numbers(body):
-        v = _comparable(n)
-        if v is not None:
-            filed.setdefault(n["metric"].removesuffix("_estimate"), set()).add(v)
+    filed = figures(body)
     for it in items:
         checks = []
         for n in it["numbers"]:
             v = _comparable(n)
-            if n["metric"].endswith("_estimate") or v is None or n["metric"] not in filed:
+            if n["metric"] not in METRICS or v is None or not filed[n["metric"]]:  # only reported values
                 continue
-            ok = any(close(v, x) for x in filed[n["metric"]])
+            ok = any(SAME[n["metric"]](v, x) for x in filed[n["metric"]])
             checks.append({"metric": n["metric"], "value": n["value"], "unit": n["unit"], "ok": ok})
             if not ok:
-                it["conflicts"].append({"other_chunk_id": doc_id, "source_class": "filing", "metric": n["metric"],
-                                        "a": n["value"], "b": sorted(filed[n["metric"]])})
+                it["conflicts"].append({"other_chunk_id": doc_id, "source_class": "filing",
+                                        "metric": n["metric"], "a": n["value"]})
         status = "unverifiable" if not checks else "verified" if all(c["ok"] for c in checks) else "contradicted"
         it["verification"] = {"status": status, "filing": doc_id, "checks": checks}
     return {"doc_id": doc_id, "url": url, "available_at": utc(available).isoformat()}

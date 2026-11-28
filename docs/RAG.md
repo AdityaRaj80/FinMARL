@@ -6,8 +6,10 @@
 
 `retrieve(ticker, cutoff, view, query, k=8, agent=None, reason=None)` returns ranked
 evidence that was **available at `cutoff`**, with citations, merged duplicates and flagged
-conflicts. The same inputs always give the same output. Every call is written to an
-append-only, hash-chained evidence ledger.
+conflicts. The same inputs always give the same output, and results are cached by corpus
+version, so a replay costs a lookup. Every call is written to an append-only, hash-chained
+evidence ledger. Any number of Retrievers, in one process or several, may share the index,
+the cache and the ledger.
 
 ## 2. Hard rules
 
@@ -59,6 +61,11 @@ evidence   = span, numbers, source, URL, times, flags, conflicts
 ledger     = hash-chained record of the call and its result ids
 ```
 
+Results are stored in `data/rag/rag_cache.sqlite`, keyed by (index file, build time, model,
+vector count, ticker, cutoff, view, query, k). The query vectors live there too. It's SQLite
+in WAL mode because DuckDB lets only one process open a file for writing. A cold call takes
+0.8 s (`event`) to 2.3 s (`analog`) on the full index; a cached one takes about 10 ms.
+
 | View | Filter |
 |---|---|
 | `company` | the ticker's `headline` and `lead` rows, last 90 days |
@@ -74,14 +81,28 @@ There's no reranker. In the earlier bake-off, the cross-encoder pulled every hyb
 
 ## 6. Evidence, conflicts, citations
 
-- **Numbers:** EPS and revenue values come only from sentences that name the company. Values next to "estimate", "expected", "consensus" and similar words are tagged `*_estimate` and never cause a conflict.
+- **Numbers:** EPS and revenue values come only from sentences that name the company. A value counts as
+  **reported** only when nothing around it says otherwise. Everything else is tagged and never causes a conflict:
+  - `_estimate`: the sentence is a forecast ("expects", "is expected to", "to report", "sees", "guidance"), or the
+    value follows "beats", "misses", "vs" or "versus", or "Est." / "estimate" follows it;
+  - `_prior`: the value follows "from" ("Up From $(5.26)"), or an earlier period is named ("same quarter last year");
+  - `_other`: annual, full-year or segment figures ("International net sales"), and change amounts ("increased $100 million").
+  - Sentences with more than 6 figures are tables of past quarters and are skipped. Percentages are growth rates
+    and are skipped. `$(5.26)` is negative, "46 cents" is $0.46, and "Q2" or "FY18" are not numbers.
+
+  Precision comes first: a missed figure only costs a check, while a mislabelled one raises a false conflict.
 - **Conflicts:** the same ticker, metric and unit with reported values that differ by more than 2% within one result set.
-- **Filing cross-check:** the latest SEC 8-K Item 2.02 release available at the cutoff, no older than 100 days. A matching figure within 2% gives `verified`, no match gives `contradicted`, and anything without comparable figures is `unverifiable`.
+- **Filing cross-check:** the latest SEC 8-K Item 2.02 release available at the cutoff, no older than 100 days.
+  A reported value is `verified` if the release states that figure anywhere (EPS to the cent, ignoring sign since
+  releases write "loss of $0.15"; revenue within 1%, including tables stated in millions), and `contradicted` if it
+  doesn't. Estimates, earlier periods and annual figures are `unverifiable`.
 - **Citations:** `validate_citations(claims, result)` accepts a claim only if:
   - every cited chunk is in that call's result;
   - every quoted span appears verbatim in the cited chunk;
   - every number in the claim matches a number in the cited evidence.
 - **Ledger:** each record stores the previous record's hash. `verify_ledger()` recomputes the chain, so an edited or deleted record is detected.
+  Each append takes a cross-process lock (`ledger.jsonl.lock`) and chains onto the last record on disk, so
+  several Retrievers or processes can write to one ledger. Each record notes whether it came from the cache.
 
 ## 7. Gate R0 tests (synthetic fixtures; no private data needed)
 
@@ -94,6 +115,9 @@ There's no reranker. In the earlier bake-off, the cross-encoder pulled every hyb
 | Prompt injection | An instruction-like headline comes back only as flagged data. |
 | Determinism | The same call twice gives identical ids and scores. |
 | Conflicts | A planted contradicting EPS is flagged; an estimate is not. |
+| Real sentences | 15 wire sentences that raised false conflicts before: only the quarter's reported figures count. |
+| Filing figures | Figures are found in release prose and in tables stated in millions. |
+| Shared ledger and cache | Two Retrievers and a second process write one valid chain, and a repeated call is served from the cache. |
 | Filing check | A wrong EPS is `contradicted` and the right one `verified`; a filing is never used before its decision. |
 | Citations | A cited id missing from the result, an invented quote or an invented number is rejected. |
 | Ledger | Editing a ledger line breaks verification. |
@@ -104,6 +128,8 @@ There's no reranker. In the earlier bake-off, the cross-encoder pulled every hyb
 - The embedding model was pretrained on web text that includes post-2015 events. That's parametric knowledge, not retrieval leakage, but it is reported.
 - News comes almost entirely from one wire (Benzinga and nasdaq.com), so independent contradiction mostly comes from SEC filings.
 - FNSPID ends in 2023, so the corpus thins out from 2024.
-- The filing check finds a comparable EPS figure in 86.4% of the 1,231 releases and revenue in 76.6%.
-  The weakest is AMT at 29% EPS: it's a REIT that leads with AFFO per share. Releases without a
-  figure give `unverifiable`, never `verified`.
+- The filing check finds an EPS figure in 93.6% of the 1,231 releases and a revenue figure in 99.8%.
+  The weakest is META at 65% EPS. Releases without a figure give `unverifiable`, never `verified`.
+- On 40 real earnings events (258 results), 4 results carry a conflict flag and 1 is contradicted by the filing.
+  The cases left are mostly a different quarter's figure quoted as background ("For the first quarter, Meta
+  reported EPS of $2.72" in a Q2 preview). That figure was reported, just not this quarter.

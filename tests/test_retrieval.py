@@ -1,6 +1,8 @@
-"""Gate R0: point-in-time retrieval, citations, conflicts, filings, ledger (docs/RAG.md §7)."""
+"""Gate R0: point-in-time retrieval, citations, conflicts, filings, ledger (docs/RAG.md Â§7)."""
 import json
 import re
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -56,7 +58,7 @@ def build(tmp_path, rows, name="rag.duckdb"):
 
 
 def retriever(tmp_path, db, ledger=True):
-    return Retriever(db=db, cache=tmp_path / f"{db.stem}_cache.duckdb",
+    return Retriever(db=db, cache=tmp_path / f"{db.stem}_cache.sqlite",
                      ledger=tmp_path / "ledger.jsonl" if ledger else None, embedder=StubEmbedder())
 
 
@@ -148,6 +150,39 @@ def test_numbers_only_from_sentences_about_the_company():
     assert [n["value"] for n in numbers("Citi EPS of $1.10. Series C EPS of $3.", name_pattern("C"))] == [1.10]
 
 
+# Real wire sentences (2016-2022) that raised false conflicts before the tagging was tightened.
+# Expected: the values tagged as reported for the quarter; everything else is estimate/prior/other.
+REAL = [
+    ("MSFT", "Microsoft Q3 EPS $0.95 Beats $0.85 Est., Sales $26.8B Beats $25.77B Est.", [0.95, 26.8]),
+    ("BAC", "Bank of America Q2 EPS $0.46 vs $0.43 Est., Sales $22.8B vs $21.8B Est.", [0.46, 22.8]),
+    ("BAC", "Bank of America earned 46 cents per share in the second quarter on revenue of $22.8 billion "
+            "versus expectations for 43 cents per share and $21.8 billion.", [0.46, 22.8]),
+    ("BKNG", "Booking Holdings Q1 EPS $3.90 Up From $(5.26) YoY -Reuters1", [3.90]),
+    ("GOOGL", "Wall Street expects Alphabet to earn $10.56 per share on revenue of $37.34 billion.", []),
+    ("WMT", "(NYSE: WMT ) is estimated to report its quarterly earnings at $1.46 per share on revenue of "
+            "$130.96 billion.", []),
+    ("C", "In the same quarter last year, Citigroup announced EPS of $0.5 on revenue of $19.77 billion.", []),
+    ("C", "Citigroup reported quarterly earnings of $2.85 per share, exceeding analysts’ estimates of $1.96 per share.", [2.85]),
+    ("BA", "Boeing said it earned $3.58 per share in the quarter on revenue of $25.146 billion, which was better "
+           "than the $3.52 per share and $24.6 billion analysts were expecting.", [3.58, 25.146]),
+    ("PFE", "Pfizer Inc (NYSE: PFE ) is one of the world's largest pharmaceutical firms, with annual sales of over "
+            "$50 billion.", []),
+    ("PFE", "Pfizer (NYSE: PFE) saw a drop in both earnings and sales after Q2.", []),
+    ("WMT", "Walmart raised its quarterly dividend from $0.54 to $0.55 per share and also reported a $20 billion "
+            "buyback plan.", []),
+    ("WMT", "Wal-Mart International net sales were $32.7 billion.", []),
+    ("GE", "Here's a look at General Electric's past performance: Quarter Q4 2021 Q3 2021 Q2 2021 Q1 2021 EPS "
+           "Estimate 0.87 0.43 0.32 0.08 EPS Actual 0.92 0.57 0.40 0.24", []),
+    ("XOM", "Exxon Mobil Reports Q1 EPS $0.43 vs. $0.31 Est.", [0.43]),
+]
+
+
+@pytest.mark.parametrize("ticker,text,reported", REAL)
+def test_only_reported_figures_count_on_real_sentences(ticker, text, reported):
+    got = numbers(text, name_pattern(ticker))
+    assert [n["value"] for n in got if n["metric"] in ("eps", "revenue")] == reported
+
+
 def test_filing_check_verifies_contradicts_and_respects_time(tmp_path):
     f = pd.DataFrame({"ticker": ["AAPL"], "issuer": ["Apple"], "accession": ["0000320193-22-000006"],
                       "accepted": [at("2022-01-04", 16)], "available_at": [at("2022-01-04")],
@@ -167,6 +202,15 @@ def test_filing_check_verifies_contradicts_and_respects_time(tmp_path):
     early = [{"chunk_id": "ok", "conflicts": [], "numbers": numbers("Apple EPS of $1.20")}]
     assert sec.verify(early, "AAPL", at("2022-01-03"), db=fdb) == {}
     assert early[0]["verification"]["status"] == "no_filing"
+
+
+def test_filing_figures_come_from_prose_and_tables():
+    # Gilead Q3 2020 and Walmart Q1 FY20 releases (EX-99.1)
+    f = sec.figures("Non-GAAP Diluted EPS increased 29% to $2.11 - . Total revenues $ 6,577 $ 5,604 17% . "
+                    "Diluted earnings (loss) per share $ 0.29 $ (0.92) NM . Adjusted EPS 2 of $1.13 , led by "
+                    "Walmart U.S. Total revenue was $123.9 billion, an increase of 1.0%. guidance for 2023.")
+    assert f["eps"] == [2.11, 0.29, -0.92, 1.13]
+    assert f["revenue"] == [6577.0, 5604.0, 123900.0]
 
 
 def test_citations_must_point_at_retrieved_text(tmp_path, db):
@@ -197,6 +241,25 @@ def test_ledger_detects_tampering(tmp_path, db):
     assert not verify_ledger(path)
 
 
+def test_ledger_and_cache_are_shared_by_instances_and_processes(tmp_path, db):
+    a, b = retriever(tmp_path, db), retriever(tmp_path, db)
+    a.retrieve("AAPL", at("2022-01-06"), "company", "Apple EPS")
+    b.retrieve("AAPL", at("2022-01-06"), "company", "Apple iPhone")
+    child = f"""
+import sys; sys.path.insert(0, {str(index.ROOT / 'src')!r})
+from aegis.retrieval.search import Retriever
+r = Retriever(db={str(db)!r}, cache={str(tmp_path / f'{db.stem}_cache.sqlite')!r},
+              ledger={str(tmp_path / 'ledger.jsonl')!r}, dense=False)
+r.retrieve("AAPL", "2022-01-06 22:00Z", "company", "Apple supplier")
+"""
+    subprocess.run([sys.executable, "-c", child], check=True)  # while a and b keep their files open
+    a.retrieve("AAPL", at("2022-01-06"), "company", "Apple EPS")
+    recs = [json.loads(x) for x in (tmp_path / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [r["seq"] for r in recs] == [0, 1, 2, 3] and verify_ledger(tmp_path / "ledger.jsonl")
+    assert [r["cached"] for r in recs] == [False, False, False, True]  # the repeat came from the cache
+    assert recs[3]["results"] == recs[0]["results"]
+
+
 def test_holdout_needs_an_explicit_request(tmp_path, db):
     r = retriever(tmp_path, db)
     with pytest.raises(DevelopmentOnlyError):
@@ -214,7 +277,7 @@ def test_bad_ticker_or_view_is_rejected(tmp_path, db):
 
 @pytest.mark.skipif(not index.DB.exists(), reason="local RAG index not built")
 def test_real_index_returns_nothing_after_the_cutoff(tmp_path):
-    r = Retriever(cache=tmp_path / "c.duckdb", ledger=None, dense=False)
+    r = Retriever(cache=tmp_path / "c.sqlite", ledger=None, dense=False)
     rng = np.random.default_rng(0)
     for cutoff in pd.to_datetime(rng.integers(pd.Timestamp("2016-01-01").value, pd.Timestamp("2022-12-30").value, 10), utc=True):
         for view in ("company", "event", "market"):

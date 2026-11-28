@@ -105,3 +105,47 @@ The licensed data lives in `data/` (gitignored) and is never committed.
   - `embed --batch 128` filled the 4 GB GPU and ran at about 68 texts/s, so the default is now 32.
 - **Files:** `src/aegis/retrieval/{__init__,corpus,index,evidence,search,sec}.py`, `scripts/build_rag.py`,
   `tests/test_retrieval.py`, `docs/RAG.md`, `requirements-rag.txt`.
+
+### 2026-11-28 — RAG review fixes: real-data conflicts, shared ledger and cache, result cache
+
+- **What / why:** a review on 40 real 2016–2022 earnings events (258 `event` results) found that
+  the gate R0 tests pass on synthetic data but conflict detection fails on real wire text:
+  - **Before:** 65 results carried a conflict flag and 37 were "contradicted" by the filing.
+    Nearly all were false. Causes:
+    - preview sentences ("is expected to report $1.46 per share on revenue of $130.96 billion");
+    - "Beats $0.85 Est." headlines;
+    - prior-year figures ("Up From $(5.26) YoY");
+    - tables of past quarters;
+    - "Q2" read as a revenue of 2;
+    - clause splitting at the decimal point of "$0.54", so "dividend" was not seen.
+  - **Fix (`evidence.numbers`):** a value is reported only when nothing around it says otherwise.
+    Everything else is tagged `_estimate`, `_prior` or `_other` (see [RAG.md](RAG.md) §6), and only
+    reported values take part in conflicts and filing checks.
+  - **Fix (`sec.figures`):** the filing check now asks whether the release states the news figure
+    anywhere, in prose or in tables stated in millions. EPS must match to the cent, ignoring sign;
+    revenue within 1%. It used to rely on the news-style parser, which missed
+    "EPS increased 29% to $2.11" and "Total revenues $ 6,577".
+  - **After (same 40 events):** 4 conflict flags, 1 contradicted, and 42 verified (was 35).
+    Filing coverage is 93.6% for EPS (was 86.4%) and 99.8% for revenue (was 76.6%).
+  - **Ledger:** two `Retriever`s on one ledger file forked the hash chain, because each kept its own
+    last hash. Each append now takes a cross-process lock (`ledger.jsonl.lock`) and chains onto
+    the last record on disk.
+  - **Cache:** the query-vector cache was a DuckDB file opened for writing, so a second process
+    could not open it. It's now SQLite in WAL mode (`data/rag/rag_cache.sqlite`). It also stores
+    whole results keyed by corpus version (index file, build time, model, vector count) and the
+    call, so a repeated call takes about 10 ms instead of 0.8–2.7 s. That's needed for the Step 6
+    replays. Ledger records carry `"cached": true/false`. The old `data/rag/query_cache.duckdb`
+    was deleted; it's rebuilt on demand.
+- **Commands:** none new. Rebuilding the index changes `built_at`, and adding vectors changes the
+  vector count, so stale cached results are never served. To clear the cache by hand, delete
+  `data/rag/rag_cache.sqlite*`.
+- **Verify:** `python -m pytest -q tests/test_retrieval.py` gives 31 passed. The new tests cover 15
+  real sentences, filing figures, and a ledger and cache shared by two Retrievers and a second
+  process. The full suite has 135 passed and 1 failed: the same missing `riskfree.parquet`.
+  Retrieval ranking is unchanged, so the `eval` numbers above still hold.
+- **Not changed:**
+  - A figure from a different quarter quoted as background still counts as reported
+    ("For the first quarter, Meta reported...").
+  - Body chunks can start mid-word because the overlap is cut by characters. Fixing that changes
+    chunk text, and every affected body chunk would need re-embedding.
+- **Files:** `src/aegis/retrieval/{evidence,search,sec}.py`, `tests/test_retrieval.py`, `docs/RAG.md`, `docs/RUNBOOK.md`.
