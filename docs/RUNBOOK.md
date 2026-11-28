@@ -594,3 +594,17 @@ Windows Credential Manager.
 - **Slip in the check script, fixed:** the first baseline comparison failed on a POSIX path given to Windows
   Python. It was redone with a Windows path.
 - **Files:** `docs/PROJECT_STATUS.md` (D0 row), `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Commits use the GitHub no-reply email from now on
+
+- **Why:** the full check found the user's personal email in the author and committer metadata of 27 pushed
+  commits on the public repo. It came from the global `user.email` in `C:\Users\ASUS\.gitconfig`.
+- **Change:** this repository's own config (`.git/config`, on D:) now sets
+  `user.email = 199366413+sussiboisource@users.noreply.github.com`. That overrides the global setting for this
+  repo only.
+- **Not changed:**
+  - the global config on C:, which other repositories on this machine still use;
+  - the 27 commits already pushed. The user chose not to rewrite them.
+- **Optional, on GitHub:** under Settings → Emails, tick "Keep my email addresses private" and "Block command
+  line pushes that expose my email".
+- **Files:** `docs/RUNBOOK.md`.
