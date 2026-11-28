@@ -475,3 +475,38 @@ Windows Credential Manager.
   `scripts/run_live.py`, `tests/test_api.py`, `tests/test_ingest.py`, `tests/test_redteam.py`,
   `requirements-serve.txt`, `reports/redteam.json`, `docs/MODEL_CARD.md`, `docs/SCORECARD.md`,
   `docs/VIDEO_SCRIPT.md`, `docs/DATA_RIGHTS.md`, `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.
+
+### 2026-11-29 — Frozen 2023 test, run once (status Step 8b)
+
+- **Branch:** `sussiboisource/release`.
+- **Approval:** the user approved running the frozen test for the four defaults.
+- **Before any 2023 price, label or outcome was read** (commit `f50cb9a`):
+  - `reports/test2023/PROTOCOL.md` fixed the models, metrics and rules. Only counts of 2023 news rows and index
+    documents had been read, to confirm coverage.
+  - `aegis.data` loaders gained an explicit `holdout=True` flag that opens 2023 only. The external period stays
+    closed, and a test in `tests/test_data.py` checks it. The defaults are unchanged, so development code still
+    stops at 2022.
+  - `run_baselines.build_panel` and the `run_replay` helpers pass the flag through; their defaults are
+    unchanged.
+  - `scripts/run_test2023.py` refuses to run twice or on uncommitted code.
+  - **Dry run:** the script ran on 2022 (development) into the scratchpad. Its HAR QLIKE matched Step 7's 2022
+    figure, 0.4629.
+  - 288 tests passed.
+- **Run:** `python scripts/run_test2023.py`, once, in about 10 minutes. It wrote `reports/test2023/summary.json`
+  and the ledger `data/paper/test2023.jsonl` (gitignored, valid, sha256 `16af8964…bc840c`).
+- **Results:** see [test2023.md](../reports/test2023.md).
+  - **Returns:** R² −0.25%, IC 0.017 (t 0.62): no signal.
+  - **Variance:** HAR QLIKE 0.435, tying EWMA (0.440) and beating 21-day rolling (0.506). Coverage 92%.
+  - **Fixed rule:** Sharpe 2.45 at 38% average exposure, against 1.46 for equal weight. 6 buys were blocked by
+    contradicted evidence.
+- **Diagnostics after the run** (changing nothing):
+  - Rebuilding the run from the ledger matches its NAV to 5e-11.
+  - The Sharpe gap's 95% interval is −1.08 to 2.93: not significant over one year.
+  - The return is spread across many names (AMZN, NFLX, AAPL, INTC each about 3–4 points).
+  - The rule lost to equal weight in 2019–2022.
+- **Decision:** no default changes, as the protocol requires. The external period 2024–2026 is the next
+  one-shot check, pending the user.
+- **Files:** `src/aegis/data.py`, `scripts/run_baselines.py`, `scripts/run_replay.py`,
+  `scripts/run_test2023.py`, `tests/test_data.py`, `reports/test2023/PROTOCOL.md`,
+  `reports/test2023/summary.json`, `reports/test2023.md`, `docs/SCORECARD.md`, `docs/MODEL_CARD.md`,
+  `docs/PROJECT_STATUS.md`, `docs/RUNBOOK.md`.

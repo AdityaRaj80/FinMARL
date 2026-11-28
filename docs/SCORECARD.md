@@ -1,8 +1,8 @@
 # AEGIS scorecard (draft, Step 8a)
 
 Every gate, its result, and what ships as the default. All figures are on development data, 2019–2022.
-**The frozen 2023 test and the 2024–2026 external period have not been run**, so nothing here is a final
-out-of-sample result.
+The frozen 2023 test has been run once, for the four defaults ([test2023.md](../reports/test2023.md)). The
+2024–2026 external period has not been run.
 
 | Step | Gate | Question | Result | Default that ships |
 |---|---|---|---|---|
@@ -14,7 +14,8 @@ out-of-sample result.
 | 6 | M0 | Does MAPPO beat simple rules? | The declared rule passes, but only because MAPPO holds 12% gross. It fails against the fixed rule scaled to that exposure. | Fixed rule; MAPPO not promoted |
 | 7 | A0 | Does adapting beat scheduled retraining? | The declared rule passes (drift beats yearly), but drift is within 0.002 QLIKE of never retraining. The shadow test let 3 of 6 sabotaged challengers through. | Yearly retraining |
 | 8a | — | Do the safeguards hold under attack? | All four red-team demos held: stale headline, conflicting earnings numbers, auditor overuse and model drift ([redteam.json](../reports/redteam.json)). | — |
-| 8b | D0 | Working demo and sanitised public repo | Open: needs the 2023 test, a rights check and decisions on going public. | — |
+| 8b | test | Frozen 2023, run once | Returns: no signal (R² −0.25%, IC 0.017, t 0.6). Variance: HAR ties EWMA and beats 21-day rolling. Fixed rule: Sharpe 2.45 against 1.46 for equal weight, but the gap's 95% interval is −1.08 to 2.93, and the rule lost to equal weight in 2019–2022. | Unchanged, as the protocol requires |
+| 8b | D0 | Working demo and sanitised public repo | Open: needs a rights check and decisions on going public. | — |
 
 ## Honest summary
 

@@ -671,15 +671,17 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
    `src/aegis/ingest.py`). Live ingestion is tested offline only.
 2. Done (8a): build the four red-team demos (`scripts/redteam.py`, `tests/test_redteam.py`,
    [redteam.json](../reports/redteam.json)). All four held on real 2019–2022 history.
-3. Run the frozen test once for each finished model, then the external period.
+3. Done for 2023 (8b): the frozen test was run once on 2026-11-29 for the four defaults. The protocol was
+   committed first ([test2023.md](../reports/test2023.md)). Returns show no signal, and HAR ties EWMA. The
+   fixed rule beat equal weight in 2023 (Sharpe 2.45 against 1.46), but not significantly, and it lost in
+   development. No default changes. The external period (2024–2026), the live feeds and anything public
+   still need your go-ahead.
 4. Drafted (8a): the model card ([MODEL_CARD.md](MODEL_CARD.md)), the scorecard ([SCORECARD.md](SCORECARD.md))
    and the video script ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md)). Recording the video and the release README are
    open.
 5. Partly done (8a): a privacy scan and the serving and ingestion rows in [DATA_RIGHTS.md](DATA_RIGHTS.md).
    The release decisions are open.
 
-Step 3 (the frozen 2023 test, then the external period) has not been run. It is one-shot and needs your
-go-ahead, as do running the live feeds and anything public.
 
 **Done when:** a working demo and a sanitised public repository exist, with honest results. The public repository contains code and aggregate metrics only.
 
@@ -700,7 +702,7 @@ go-ahead, as do running the live feeds and anything public.
 | Data rights | Fine for a private, non-commercial prototype. Alpaca, FNSPID and Yahoo text or data must not be redistributed |
 | FinBERT weights | Licence must be checked before serving or releasing them publicly |
 | 8 GB GPU | Not yet measured; a small amount of rented compute may be needed |
-| Reused test data | Controlled by the frozen 2023 test and the separate external period |
+| Reused test data | 2023 has now been used once (2026-11-29) and changed no default. The 2024–2026 external period is the remaining untouched check |
 
 ---
 

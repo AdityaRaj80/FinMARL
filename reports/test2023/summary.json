@@ -1,0 +1,78 @@
+{
+ "test": "frozen 2023, run once",
+ "commit": "f50cb9a3b6ba882436e445f18c22c443c5f34b36",
+ "period": [
+  "2023-01-01",
+  "2023-12-31"
+ ],
+ "external_period_read": false,
+ "returns": {
+  "model": "lgbm_pooled",
+  "train_rows": 43900,
+  "last_label": "2022-12-30",
+  "scored_rows": 6100,
+  "r2_vs_zero": -0.0024861376333700225,
+  "r2_vs_train_mean": -0.011960409322739896,
+  "ic": 0.017331601540935628,
+  "ic_t": 0.622604446834963
+ },
+ "variance": {
+  "har_pooled": {
+   "qlike": 0.43493801969510554,
+   "coverage90": 0.9195081967213115
+  },
+  "ewma": {
+   "qlike": 0.44006209443562755,
+   "coverage90": 0.8836065573770492
+  },
+  "roll_21": {
+   "qlike": 0.5062562016047544,
+   "coverage90": 0.8685245901639345
+  }
+ },
+ "variance_gaps": {
+  "har_vs_ewma": {
+   "qlike_reduction": 0.005124074740522071,
+   "lo": -0.026152078517126667,
+   "hi": 0.03814905649330717,
+   "days": 244
+  },
+  "har_vs_roll_21": {
+   "qlike_reduction": 0.07131818190964885,
+   "lo": 0.032027816230654135,
+   "hi": 0.11770577318446511,
+   "days": 244
+  }
+ },
+ "strategy": {
+  "decisions": 50,
+  "evidence_checks": 126,
+  "halted_decisions": 0,
+  "blocked_buys": {
+   "evidence contradicted by the SEC filing": 6
+  },
+  "fixed_rule": {
+   "ann_return": 0.2904284515703337,
+   "ann_vol": 0.08451644936923075,
+   "sharpe": 2.4480962226708805,
+   "max_drawdown": -0.03394351332173373,
+   "turnover_per_year": 29.30292552527856,
+   "cost_per_year": 0.01465146276263928,
+   "avg_invested": 0.37763635638503923
+  },
+  "equal_weight_same_limits": {
+   "ann_return": 0.28060808502956447,
+   "ann_vol": 0.14075259253673206,
+   "sharpe": 1.4589773643675357,
+   "max_drawdown": -0.08794864510013589,
+   "turnover_per_year": 1.5849543935875927,
+   "cost_per_year": 0.0007924771967937963,
+   "avg_invested": 0.988039349658842
+  },
+  "ledger": {
+   "valid": true,
+   "sha256": "16af896476101459f9facc1c8e487a4d7b29edce0911c4712220a49b16bc840c"
+  }
+ },
+ "retraining": "yearly: the models above are the 2023 retrain"
+}
