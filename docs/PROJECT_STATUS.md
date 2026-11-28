@@ -25,6 +25,7 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Data audit | F0 | **Source-date risks open** (118 checks pending; 11 exact-clock rows disputed) | [data_audit.md](../reports/data_audit.md) |
 | News source after 2023 | G0 | **Passed for a non-commercial prototype** | [source_decision.md](../reports/source_decision.md) |
 | Universe | Universe gate | **Historical selection invalid; legacy cohort frozen** | [universe_selection.md](../reports/universe_selection.md) |
+| Local historical liquidity | Recovery audit | **45 complete 2015 series; 44 provisional candidates after share-class filter**; direct corroboration still needed | [local_liquidity.md](../reports/local_liquidity.md) |
 | Splits | — | **Done** | [splits.yaml](../configs/splits.yaml) |
 | Canonical tables | — | **Done** | [data_tables.md](../reports/data_tables.md) |
 | Price-only baselines | B0 | **Done** | [baselines.md](../reports/baselines.md) |

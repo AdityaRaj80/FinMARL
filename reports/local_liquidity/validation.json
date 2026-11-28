@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-28",
+  "audit_command": "python scripts/audit_local_liquidity.py",
+  "test_command": "python -m pytest -q --junitxml=data/interim/local_liquidity/test_results.xml",
+  "tests_passed": 153,
+  "tests_failed": 0,
+  "tests_skipped": 0,
+  "new_audit_tests": 7,
+  "python_sources_ast_checked": 51,
+  "source_hashes_verified": 8,
+  "aggregate_integrity_checks": "passed: 45 complete series, 44 provisional, DISCK excluded, 49 corroborated controls, coverage 53/111",
+  "independently_validated_candidate_return_histories": 0,
+  "frozen_universe_changed": false,
+  "models_retrained": false,
+  "daily_bars_location": "ignored data/interim/local_liquidity/",
+  "public_outputs": "aggregate diagnostics and annotations only",
+  "private_test_results_sha256": "3535772c8033902117111dc16b94f15d6d4730d83b3be220cf5ce6d59f2b8eac"
+}

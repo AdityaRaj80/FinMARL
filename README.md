@@ -15,6 +15,11 @@ scores are conditional on the frozen legacy cohort. Future selection now require
 dated historical-sector evidence; the existing cohort was not silently changed.
 FNSPID also has seven unresolved exact-timestamp clock disagreements affecting 11 records; primary experiments use Alpaca only. See the [jury findings and fixes](reports/jury_review.md).
 
+The [local 2015 liquidity audit](reports/local_liquidity.md) found complete OHLCV
+for 45 of the 111 missing/insufficient-history names. Forty-four are provisional
+liquidity candidates after the existing share-class filter; direct candidate
+corroboration and historical sectors remain open. The frozen cohort is unchanged.
+
 ## Current results
 
 - Price features predict volatility; reliable return prediction and trading

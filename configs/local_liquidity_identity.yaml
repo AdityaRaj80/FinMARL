@@ -1,0 +1,74 @@
+# Identity/lifecycle audit annotations, not model inputs or selection overrides.
+# Later corporate events must never disqualify a stock's otherwise valid 2015 liquidity.
+audit_tickers: [ADS, AGN, ALXN, ATVI, AVB, BBBY, CERN, CHK, CMA, CTRA, CTXS, DFS, DISCA, DISCK, DO, EA, ENDP, EQR, ETFC, FLIR, FTR, HBI, HES, IPG, JNPR, JWN, K, KSU, LEG, LM, MNK, MRO, NBL, PBCT, PDCO, PXD, QRVO, SRCL, SWN, TGNA, TIF, VAR, WBA, XEC, XLNX]
+cases:
+  AGN:
+    historical_identity: Actavis plc / Allergan plc (ACT changed to AGN on 2015-06-15)
+    issue: alias_and_ticker_reuse
+    note: Use the Actavis-successor security chain; do not substitute pre-acquisition Allergan Inc. simply because it also used AGN.
+    source: https://www.sec.gov/Archives/edgar/data/1578845/000156459016013478/agn-10k_20151231.htm
+  ADS:
+    historical_identity: Alliance Data Systems Corporation
+    issue: later_alias_and_spinoff
+    note: ADS became BFH in 2022. Later Loyalty Ventures distribution requires separate return accounting.
+    source: https://www.sec.gov/Archives/edgar/data/1101215/000110121523000049/bfh-20221231.htm
+  CTRA:
+    historical_identity: Cabot Oil & Gas Corporation (COG in 2015)
+    issue: historical_alias
+    note: COG became CTRA in 2021; archived CTRA and COG have identical 2015 OHLCV. Do not confuse this chain with unrelated prior users of CTRA.
+    source: https://www.sec.gov/Archives/edgar/data/858470/000110465921122041/tm2129019d1_ex99-1.htm
+  XEC:
+    historical_identity: Cimarex Energy Co.
+    issue: later_merger_distinct_2015_issuer
+    note: XEC and COG were separate 2015 issuers. Their 2021 combination is not a reason to merge their 2015 liquidity observations.
+    source: https://www.sec.gov/Archives/edgar/data/858470/000110465921122041/tm2129019d1_ex99-1.htm
+  TGNA:
+    historical_identity: Original Gannett Co., Inc. / TEGNA Inc.
+    issue: in_year_alias_and_spinoff
+    note: Original GCI became TGNA on 2015-06-29. The publishing spinoff separately used GCI; do not concatenate the two securities.
+    source: https://www.sec.gov/Archives/edgar/data/39899/000003989916000034/tgna-20151231x10k.htm
+  K:
+    historical_identity: Kellogg Company
+    issue: later_name_change_and_spinoff
+    note: K in 2015 is Kellogg Company. Later Kellanova naming and WK Kellogg separation do not create a KLG history in 2015.
+    source: https://www.sec.gov/Archives/edgar/data/55067/000119312523249062/R1.htm
+  DISCA:
+    historical_identity: Discovery Communications, Inc., Series A
+    issue: multiple_share_classes
+    note: Retained class under the existing one-share-class rule; DISCK is the same issuer's Series C.
+    source: https://www.sec.gov/Archives/edgar/data/1466143/000119312515258380/d54797ds3asr.htm
+  DISCK:
+    historical_identity: Discovery Communications, Inc., Series C
+    issue: duplicate_issuer_share_class
+    note: Mechanically valid data, but excluded by the existing SECOND_CLASS rule in favour of DISCA.
+    source: https://www.sec.gov/Archives/edgar/data/1466143/000119312515258380/d54797ds3asr.htm
+  CHK:
+    historical_identity: Chesapeake Energy Corporation, predecessor common stock
+    issue: later_security_cancellation
+    note: Old equity was cancelled in February 2021. New CHK shares must not be stitched to the old common stock as a continuous investment.
+    source: https://www.sec.gov/Archives/edgar/data/895126/000089512621000078/chk-20201231.htm
+  FTR:
+    historical_identity: Frontier Communications Corporation, predecessor common stock
+    issue: later_security_cancellation
+    note: Old equity was cancelled at 2021 emergence; FYBR is a successor security, not an ordinary ticker rename.
+    source: https://www.sec.gov/Archives/edgar/data/20520/000002052022000004/fybr-20211231x10k.htm
+  DO:
+    historical_identity: Diamond Offshore Drilling, Inc., predecessor common stock
+    issue: later_security_cancellation_and_warrants
+    note: Old common shares were cancelled in 2021 with warrant entitlements. Terminal proceeds need explicit handling; new common quotes are not a continuous old-share return.
+    source: https://infomemo.theocc.com/infomemos?number=51182
+  MNK:
+    historical_identity: Mallinckrodt plc, predecessor ordinary shares
+    issue: later_security_cancellation
+    note: The 2022 reorganisation cancelled old ordinary shares; successor quotes must not be concatenated.
+    source: https://www.sec.gov/Archives/edgar/data/1567892/000119312522187306/d371028d8ka.htm
+  ENDP:
+    historical_identity: Endo International plc, predecessor ordinary shares
+    issue: later_security_cancellation
+    note: Old equity was cancelled at the 2024 reorganisation. This does not invalidate its 2015 liquidity observation.
+    source: https://www.sec.gov/Archives/edgar/data/2008861/000200886124000009/ndoi-20240630.htm
+  BBBY:
+    historical_identity: Bed Bath & Beyond Inc., original common stock
+    issue: later_security_cancellation
+    note: Old equity was cancelled in September 2023. A later owner of the brand or reused ticker is not the same investment.
+    source: https://www.finra.org/sites/default/files/2023-10/UPC-41-2023-BBBYQ_0.pdf

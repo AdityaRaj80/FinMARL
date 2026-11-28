@@ -1,0 +1,32 @@
+{
+  "year": 2015,
+  "missing_or_insufficient_group": 111,
+  "archive_present": 53,
+  "audit_candidates": 45,
+  "mechanical_pass": 45,
+  "candidate_references_available": 0,
+  "reference_type": "same upstream vendor, different frozen vintage",
+  "provisional_liquidity_candidates": 44,
+  "duplicate_share_class_exclusions": [
+    "DISCK"
+  ],
+  "documented_identity_cases": 14,
+  "large_one_day_concentration_tickers": [
+    "ATVI",
+    "QRVO",
+    "HBI"
+  ],
+  "direct_candidate_validation_status": "No matching cached external daily reference; none approved as independently validated return history",
+  "frozen_universe_changed": false,
+  "model_training_run": false,
+  "source_sha256": {
+    "FNSPID_data\\Stock_price\\full_history.zip": "03da4fce7ebea90d5715ba3501773d410ae663b617027b338ef000a9955dab91",
+    "data\\external\\universe\\selection_meta.json": "7b2c3d350fe6ed08b22ebceac927b378a9f5d084d74f88942d7b58275339c786",
+    "data\\external\\universe\\sp500_2015-12-31.csv": "e54996e3fded7f3a7ca249b2a8ab4c3638bc65e64c08303af207bacb1eddf495",
+    "configs\\local_liquidity_identity.yaml": "983ca0d7a8ca619e280c8b5b8a854cea9d1c8e20d09884d456a694985ef0d6cc",
+    "scripts\\audit_local_liquidity.py": "d0c3e24d0b43cdf197af4c9b5ad4ae80597858e65764c6890226da98132a71b5",
+    "src\\aegis\\liquidity_audit.py": "bc8f91d834a43d9e684ae74c5f9399877ecd0d5c4f741948328b39d011bfdb62",
+    "data\\external\\universe\\yf_candidates_2015_2026.pkl": "fb195907a1f679fcdb9d31239b3deab4607a394312e15e3086a1b86a3d5f9208",
+    "data\\external\\yfinance\\raw_2026-10-28.parquet": "2a0c102ff58d822fe26343cc19653e95df7c0a4dd31e40027b2541247e50c4ac"
+  }
+}
