@@ -43,6 +43,66 @@ MODELS, RUNS = MARL / "models", MARL / "runs"
 OUT = ROOT / "reports" / "marl"
 FIXTURES = ROOT / "tests" / "fixtures" / "marl_replay.json"
 BLOCK, BOOT = 4, 2000
+TRAINING_PROTOCOL = "marl-purged-outcomes-v1"
+
+
+def training_manifest(m):
+    """Deterministic provenance for purged inputs, code, settings and every fitted artifact."""
+    start, length = m.window(*TRAIN)
+    stop = start + length
+    s0, s1 = int(m.dec[start]), m.outcome_end(stop - 1)
+    inputs = dict(tickers=m.tickers, sector=m.sector,
+                  sessions=[str(s) for s in m.sessions[s0:s1 + 1]],
+                  opens=m.opens[s0:s1 + 1].tolist(), rf=m.rf[s0:s1 + 1].tolist(),
+                  decisions=(m.dec[start:stop] - s0).tolist(),
+                  **{name: getattr(m, name)[start:stop].tolist() for name in ("mu", "sd", "lcb", "news", "news_z")},
+                  evidence={name: values[start:stop].tolist() for name, values in m.ev.items()})
+    code = ["scripts/run_marl.py", "src/aegis/marl/env.py", "src/aegis/marl/ppo.py",
+            "src/aegis/marl/policies.py", "src/aegis/paper.py", "src/aegis/backtest.py"]
+    artifacts = ["bandit.npy", "heuristic.json"] + [f"{kind}_{seed}.pt" for kind in ppo.KINDS for seed in SEEDS]
+    try:
+        models = {name: hashlib.sha256((MODELS / name).read_bytes()).hexdigest() for name in artifacts}
+    except OSError as exc:
+        raise RuntimeError("MARL training artifacts are incomplete; retrain before evaluation") from exc
+    return dict(protocol=TRAINING_PROTOCOL, train_years=list(TRAIN),
+                window=dict(start=start, decisions=length,
+                            first_decision=str(m.sessions[m.dec[start]].date()),
+                            last_decision=str(m.sessions[m.dec[stop - 1]].date()),
+                            last_outcome=str(m.sessions[s1].date())),
+                training_inputs_sha256=hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest(),
+                code_sha256={name: hashlib.sha256((ROOT / name).read_text(encoding="utf-8").encode()).hexdigest()
+                             for name in code},
+                settings=json.loads(json.dumps(dict(ppo=asdict(ppo.Config()), costs=asdict(COSTS),
+                                                    seeds=list(SEEDS), exit_ranks=list(EXIT_RANKS)))),
+                artifact_sha256=models)
+
+
+def write_training_manifest(m):
+    path = MODELS / "training_manifest.json"
+    tmp = path.with_suffix(".json.new")
+    tmp.write_text(json.dumps(training_manifest(m), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def verify_training_manifest(m):
+    path = MODELS / "training_manifest.json"
+    try:
+        recorded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError("MARL training provenance is missing or invalid; legacy models require retraining") from exc
+    if recorded != training_manifest(m):
+        raise RuntimeError("MARL training provenance mismatch; retrain with the current purged inputs and code")
+
+
+def fit_models(m, procs):
+    # A failed or interrupted fit must not leave a prior manifest blessing a
+    # mixture of old and newly fitted artifacts.
+    (MODELS / "training_manifest.json").unlink(missing_ok=True)
+    fit_simple(m)
+    with Pool(procs) as pool:
+        curves = pool.map(train_one, [(k, s) for k in ppo.KINDS for s in SEEDS])
+    write_training_manifest(m)
+    return curves
 
 
 def train_one(args):
@@ -65,6 +125,7 @@ def fit_simple(m):
 
 def policies(m):
     """Every evaluated policy as (name, rung, seed, policy, version), rebuilt from what training saved."""
+    verify_training_manifest(m)
     h = json.loads((MODELS / "heuristic.json").read_text())
     bandit = Bandit()
     bandit.coef = np.load(MODELS / "bandit.npy")
@@ -165,9 +226,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     m = Market.load()
     if not args.eval:
-        fit_simple(m)
-        with Pool(args.procs) as pool:
-            curves = pool.map(train_one, [(k, s) for k in ppo.KINDS for s in SEEDS])
+        curves = fit_models(m, args.procs)
         pd.DataFrame({f"{k}_{s}": h for k, s, h in curves}).to_csv(OUT / "training_curves.csv", index_label="update")
 
     rows, weekly, fixtures = [], {}, {}
