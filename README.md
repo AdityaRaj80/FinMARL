@@ -8,20 +8,21 @@ whether learned multi-agent reinforcement learning (MARL) and continual retraini
 
 ## Results in one paragraph
 
-The PR review fixed evidence bypasses and a MARL training-window leak. Historical
-strategy and MARL comparisons are superseded; corrected evaluations are pending.
-See the [fixes and local CI](reports/pr_fixes.md).
+The PR review fixed evidence bypasses and a MARL training-window leak ([fixes](reports/pr_fixes.md)).
+The 2019–2022 replay, MARL and continual results were then regenerated on the corrected code
+([regeneration](reports/regeneration.md)). The held-out *strategy* figures (2023, 2024–2026) remain the superseded
+ones and were not rerun.
 
 - **Engineering checks:** synthetic regressions cover point-in-time retrieval, evidence-gated buys,
   finite execution results, purged training windows and missing-input recovery.
-- **Integration pending:** real RAG, model and replay artifacts are absent from this checkout, so the
-  full replay/API/red-team integration checks could not run locally.
+- **Integration checked:** with the real data, the full suite passes (360 tests, none skipped), and all four
+  red-team demos hold.
 - **One durable positive:** the 5-day volatility forecast (pooled HAR) beats the simple references out of
   sample through October 2026.
 - **No return signal:** prices alone don't give a reliable return signal, and news adds no demonstrated
   forecast value.
-- **Trading evaluation pending:** archived strategy figures do not validate the corrected rule.
-- **No learned policy promoted:** MAPPO needs retraining and evaluation with the corrected boundary.
+- **No trading edge:** the corrected 2019–2022 replay trails equal weight, with Sharpe 0.29 against 0.59.
+- **No learned policy promoted:** retrained with the corrected boundary, MAPPO fails gate M0.
   Yearly retraining remains the default.
 
 ## Status and results
@@ -34,8 +35,8 @@ Each step has a pre-declared gate, and every default was fixed before the held-o
 | 2. Forecaster | Does a deep model (TFT, PatchTST) help? | TFT compared and calibrated; 2022 90% coverage 87.3%; not promoted | — |
 | 3. News (N0) | Do FinBERT news features help? | Primary test failed; count and event features match the small gain | No news model |
 | 4. RAG (R0) | Is evidence retrieval point-in-time and reliable? | Passed 33 tests; conflicts checked on 40 real events | Point-in-time RAG |
-| 5. Paper trading | Can it trade reproducibly under limits? | Fail-open paths fixed; corrected historical replay pending | Fixed rule, evaluation pending |
-| 6. MARL (M0) | Does MAPPO beat simple rules? | Previous assessment superseded by training-boundary fix; gate pending | Fixed rule; no MAPPO promotion |
+| 5. Paper trading | Can it trade reproducibly under limits? | Fail-open paths fixed; the corrected replay is byte-reproducible and trails equal weight (Sharpe 0.29 against 0.59) | Fixed rule |
+| 6. MARL (M0) | Does MAPPO beat simple rules? | Retrained with purged outcomes: **fails** against the fixed rule and the heuristic | Fixed rule; no MAPPO promotion |
 | 7. Continual (A0) | Does adaptive retraining help? | Barely beats never retraining; the shadow test let 3 of 6 sabotaged challengers through | Yearly retraining |
 | 8a. Product | API, dashboard, live ingestion, red-team | Built; boundary/input regressions pass; full integration artifacts unavailable locally | — |
 | 8b. Frozen 2023 test | Run once | Variance: HAR ties EWMA. Historical strategy results superseded; test not rerun | Unchanged |

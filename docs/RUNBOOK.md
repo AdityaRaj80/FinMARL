@@ -651,3 +651,35 @@ not rerun. Corrected MARL evaluation requires training-protocol provenance; old
 model files alone are refused. See [PR fixes](../reports/pr_fixes.md) and its
 machine validation record for reproduction and scope. The frozen legacy universe
 is unchanged. No live feeds were contacted and no licensed inputs are committed.
+
+## 2026-11-29 — Results regenerated on the corrected code (branch `sussiboisource/regenerate`)
+
+- **Ask:** after PRs #2–#5 were merged with Aditya's fixes, the user asked to regenerate the 2019–2022 results
+  here, where the data lives.
+- **Branch:** from merged `main` (`09614a2`). The code is unchanged; the commits are outputs and docs only.
+- **Legacy artifacts moved, not deleted:** 175 files went to `data/legacy_2026-11-28_before_pr_fixes/`:
+  - the Step 5 replay ledgers;
+  - `data/marl/models` and `data/marl/runs`;
+  - `data/continual/run`.
+
+  The 2023 and external one-shot ledgers and the MARL inputs were left in place.
+- **Reruns:**
+  - **`run_replay.py`:** Sharpe 0.293 against 0.593 for equal weight; 1,148 checks; 46 blocked buys. A second
+    run into a scratch ledger was byte-identical.
+  - **`run_marl.py`:** a full retrain, about 25 minutes, with a training record. **M0 fails**, and the default
+    stays the fixed rule. `--eval` reproduced all 38 ledgers.
+  - **`run_continual.py`:** identical outputs.
+  - **`redteam.py`:** all four held, with identical output.
+- **Verify:** `python -m pytest -q` with the real data gives 360 passed, 0 skipped.
+- **Docs:**
+  - `reports/regeneration.md` is new.
+  - `reports/replay.md`, `reports/marl.md` and `reports/continual.md` replace their "superseded, pending" notes
+    with the corrected results.
+  - The status table, scorecard, model card and README are updated.
+  - The held-out strategy sections stay superseded and were not rerun; that is a decision for the user and
+    Aditya.
+- **A command refused, and worked around:** a cleanup `Remove-Item` on a scratch folder was blocked as a
+  protected path. I used a fresh scratch folder instead.
+- **Files:** `reports/replay/*`, `reports/marl/*`, `tests/fixtures/marl_replay.json`, `reports/replay.md`,
+  `reports/marl.md`, `reports/continual.md`, `reports/regeneration.md`, `docs/PROJECT_STATUS.md`,
+  `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `README.md`, `docs/RUNBOOK.md`.

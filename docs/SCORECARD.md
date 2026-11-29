@@ -1,6 +1,6 @@
 # AEGIS scorecard (draft, Step 8a)
 
-**PR review correction — 2026-11-29:** Rows for paper trading, MARL and held-out strategy results below describe archived runs. They do not validate the corrected code. M0 is pending, not passed; no learned policy is promoted. Missing-input and API/ingestion fixes have synthetic regression coverage; real-history integration artifacts remain unavailable locally. See [fixes and validation](../reports/pr_fixes.md).
+**PR review correction — 2026-11-29:** Bugs were fixed. The Step 5 and Step 6 rows below are **regenerated on the corrected code** ([regeneration](../reports/regeneration.md)). The held-out strategy figures (2023, 2024–2026) are still the superseded ones and were not rerun. No learned policy is promoted. Missing-input and API/ingestion fixes have synthetic regression coverage; real-history integration artifacts remain unavailable locally. See [fixes and validation](../reports/pr_fixes.md).
 
 Every gate, its result, and what ships as the default. All figures are on development data, 2019–2022.
 The frozen 2023 test ([test2023.md](../reports/test2023.md)) and the 2024–2026 external period
@@ -13,8 +13,8 @@ committed before the run. Historical data is now used up; any further claim need
 | 2 | — | Does a deep forecaster help? | TFT compared and calibrated. Its 2022 90% coverage is 87.3% after rolling calibration, short of 90%. | Not promoted |
 | 3 | N0 | Does news help forecasts? | The primary late-fusion test failed. Count and event features match FinBERT's small gain. | No news model |
 | 4 | R0 | Is retrieval point-in-time and reliable? | Passed its 33 tests. Conflicts were checked on 40 real events. | Point-in-time RAG |
-| 5 | — | Can the system paper trade reproducibly? | Yes: two runs give byte-identical ledgers. The signal's Sharpe is 0.30, against 0.59 for equal weight, with 38× turnover a year costing 1.9% a year. 34 buys were blocked by SEC-contradicted evidence. | Fixed rule (machinery, not a strategy) |
-| 6 | M0 | Does MAPPO beat simple rules? | The declared rule passes, but only because MAPPO holds 12% gross. It fails against the fixed rule scaled to that exposure. | Fixed rule; MAPPO not promoted |
+| 5 | — | Can the system paper trade reproducibly? | Yes: two corrected runs give byte-identical ledgers. The signal's Sharpe is 0.29, against 0.59 for equal weight, with 38× turnover a year costing 1.9% a year. 46 buys were blocked by SEC-contradicted evidence. | Fixed rule (machinery, not a strategy) |
+| 6 | M0 | Does MAPPO beat simple rules? | **No.** With the corrected, purged training, MAPPO fails the declared rule against both the fixed rule (Sharpe gap −0.43) and the heuristic (−0.12). | Fixed rule; MAPPO not promoted |
 | 7 | A0 | Does adapting beat scheduled retraining? | The declared rule passes (drift beats yearly), but drift is within 0.002 QLIKE of never retraining. The shadow test let 3 of 6 sabotaged challengers through. | Yearly retraining |
 | 8a | — | Do the safeguards hold under attack? | All four red-team demos held: stale headline, conflicting earnings numbers, auditor overuse and model drift ([redteam.json](../reports/redteam.json)). | — |
 | 8b | test | Frozen 2023, run once | Returns: no signal (R² −0.25%, IC 0.017, t 0.6). Variance: HAR ties EWMA and beats 21-day rolling. Fixed rule: Sharpe 2.45 against 1.46 for equal weight, but the gap's 95% interval is −1.08 to 2.93, and the rule lost to equal weight in 2019–2022. | Unchanged, as the protocol requires |
