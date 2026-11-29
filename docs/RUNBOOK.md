@@ -683,3 +683,5 @@ is unchanged. No live feeds were contacted and no licensed inputs are committed.
 - **Files:** `reports/replay/*`, `reports/marl/*`, `tests/fixtures/marl_replay.json`, `reports/replay.md`,
   `reports/marl.md`, `reports/continual.md`, `reports/regeneration.md`, `docs/PROJECT_STATUS.md`,
   `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `README.md`, `docs/RUNBOOK.md`.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/6, `sussiboisource/regenerate` into `main`. It is ready for
+  review, with outputs and docs only.
