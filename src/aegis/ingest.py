@@ -69,9 +69,11 @@ class Store:
 
 
 def alpaca_news(client, symbols, start):
-    """News since `start` (ISO time) for the symbols, following next_page_token. No article bodies."""
+    """News since `start` (ISO time) for the symbols, following next_page_token, with summaries and bodies.
+
+    Stored locally only (data/live/, gitignored), like the snapshot; see docs/DATA_RIGHTS.md."""
     headers = {"APCA-API-KEY-ID": setting("APCA_API_KEY_ID"), "APCA-API-SECRET-KEY": setting("APCA_API_SECRET_KEY")}
-    params = dict(symbols=",".join(symbols), start=start, limit=50, sort="asc", include_content="false")
+    params = dict(symbols=",".join(symbols), start=start, limit=50, sort="asc", include_content="true")
     out, fetched, wanted = [], now_utc(), set(symbols)
     while True:
         r = client.get(ALPACA_NEWS, params=params, headers=headers, timeout=30)
@@ -80,7 +82,9 @@ def alpaca_news(client, symbols, start):
         for n in page.get("news", []):
             for t in sorted(set(n.get("symbols", [])) & wanted):
                 out.append(dict(id=f"alp:{n['id']}:{t}", source="alpaca", ticker=t, headline=n.get("headline"),
-                                url=n.get("url"), publisher=n.get("source"), published_utc=n.get("created_at"),
+                                summary=n.get("summary"), content=n.get("content"), author=n.get("author"),
+                                symbols=",".join(n.get("symbols", [])), url=n.get("url"),
+                                publisher=n.get("source"), published_utc=n.get("created_at"),
                                 updated_utc=n.get("updated_at"), fetched_at_utc=fetched))
         token = page.get("next_page_token")
         if not token:
@@ -96,10 +100,13 @@ def sec_filings(client, ciks, sleep=time.sleep):
         r = client.get(SEC_SUBMISSIONS.format(cik=cik), headers=headers, timeout=30)
         r.raise_for_status()
         recent = r.json()["filings"]["recent"]
-        for form, acc, filed, accepted, doc in zip(recent["form"], recent["accessionNumber"], recent["filingDate"],
-                                                   recent["acceptanceDateTime"], recent["primaryDocument"]):
+        items = recent.get("items") or [""] * len(recent["form"])
+        for form, acc, filed, accepted, doc, item in zip(recent["form"], recent["accessionNumber"],
+                                                         recent["filingDate"], recent["acceptanceDateTime"],
+                                                         recent["primaryDocument"], items):
             if form in FORMS:
-                out.append(dict(id=f"sec:{acc}", source="sec", ticker=t, form=form, filing_date=filed,
+                out.append(dict(id=f"sec:{acc}", source="sec", ticker=t, form=form, items=item, cik=cik,
+                                accession=acc, primary=doc, filing_date=filed,
                                 accepted=accepted, url=SEC_ARCHIVE.format(cik=cik, acc=acc.replace("-", ""), doc=doc),
                                 fetched_at_utc=fetched))
         sleep(0.15)  # SEC allows 10 requests a second
