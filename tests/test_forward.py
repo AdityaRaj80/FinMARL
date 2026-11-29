@@ -74,3 +74,12 @@ def test_decisions_every_fifth_forward_session():
     assert fw.decision_sessions(s).tolist() == [s[0], s[5], s[10]]
     assert fw.START == pd.Timestamp("2026-10-29")
     assert json.dumps(str(fw.START))  # recorded in ledger headers as text
+
+
+def test_combining_news_keeps_timestamps_as_dates():
+    snap = pd.DataFrame({"updated_utc": pd.to_datetime(["2026-10-01T10:00:00Z"], utc=True).as_unit("us")})
+    live = pd.DataFrame({"updated_utc": pd.Series([pd.NaT, pd.NaT], dtype=object)})
+    both = pd.concat([snap, live], ignore_index=True)
+    assert both.updated_utc.dtype == object  # the failure seen in the first real forward run
+    both["updated_utc"] = pd.to_datetime(both.updated_utc, utc=True)
+    assert str(both.updated_utc.dtype).startswith("datetime64") and both.updated_utc.isna().sum() == 2

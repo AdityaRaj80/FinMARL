@@ -192,7 +192,10 @@ def news(sessions, go_live):
     out["news_id"], out["dup_of"], out["is_canonical"] = out.article_id + ":" + out.ticker, None, True
     info = dict(items=int(len(out)), backfilled=int(backfilled.loc[out.index].sum()),
                 providers=out.publisher.value_counts().to_dict())
-    return pd.concat([snap, out[[c for c in snap.columns if c in out.columns]]], ignore_index=True), info
+    both = pd.concat([snap, out[[c for c in snap.columns if c in out.columns]]], ignore_index=True)
+    for c in ("published_utc", "updated_utc"):  # an all-NaT live column turns the combined one into objects
+        both[c] = pd.to_datetime(both[c], utc=True)
+    return both, info
 
 
 def build_index(news_all, sessions):
