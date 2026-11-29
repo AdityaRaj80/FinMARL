@@ -690,6 +690,10 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
    - no default changes.
 
    The live feeds and anything public still need your go-ahead.
+6. Built: the forward paper-trading runner (`scripts/run_forward.py`, `src/aegis/forward.py`), with its protocol
+   committed first ([forward/PROTOCOL.md](../reports/forward/PROTOCOL.md)). It runs the defaults daily from
+   2026-10-29 with append-only inputs and a ledger that must repeat itself. Dry runs worked on real prices, but
+   it has no news until the Alpaca keys and `SEC_USER_AGENT` are set, so buying halts as designed.
 4. Drafted (8a): the model card ([MODEL_CARD.md](MODEL_CARD.md)), the scorecard ([SCORECARD.md](SCORECARD.md))
    and the video script ([VIDEO_SCRIPT.md](VIDEO_SCRIPT.md)). Recording the video and the release README are
    open.

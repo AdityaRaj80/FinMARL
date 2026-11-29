@@ -685,3 +685,46 @@ is unchanged. No live feeds were contacted and no licensed inputs are committed.
   `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `README.md`, `docs/RUNBOOK.md`.
 - **PR:** https://github.com/AdityaRaj80/FinMARL/pull/6, `sussiboisource/regenerate` into `main`. It is ready for
   review, with outputs and docs only.
+
+## 2026-11-29 — Forward paper-trading runner (branch `sussiboisource/forward`, on top of PR #6)
+
+- **Ask:** build the forward runner and run the live feeds. The plan was approved with two defaults: new-provider
+  news stays in its own index, labelled "not yet audited", and article bodies are stored locally.
+- **Built:**
+  - **`src/aegis/forward.py`** decides what forward data may be used, and when:
+    - append-only stores;
+    - a bar counts only after its 17:00 decision;
+    - split continuity;
+    - after go-live, news is usable only from when it was fetched;
+    - `same_history`, the check that a ledger repeats the previous one;
+    - the every-5-sessions schedule.
+
+    6 tests, in `tests/test_forward.py`.
+  - **`scripts/run_forward.py`** is the daily pass. It:
+    - polls news and filings;
+    - fetches Yahoo prices, one ticker at a time with retries and the yfinance cache on D:;
+    - fetches the FRED risk-free rate and 8-K 2.02 exhibits;
+    - builds the forward search and filing indexes, reusing vectors;
+    - runs the 2026 yearly models, the corrected Step 5 rule and the paper engine;
+    - checks the history and writes `data/forward/status.json`.
+
+    It refuses uncommitted code.
+  - **`aegis.ingest`** now keeps summaries, bodies, symbols and 8-K items.
+  - **`run_baselines.build_panel`** accepts prices from the forward runner.
+  - **`reports/forward/PROTOCOL.md`** was committed with the code (`992e714`), before any real forward
+    decision.
+- **Dry runs**, with every path in the scratchpad and real Yahoo and FRED data:
+  - **Bugs found and fixed:** parallel yfinance downloads dropped GLD ("database is locked"); an empty session
+    list crashed instead of exiting; the status path failed outside the project folder.
+  - **Then:** 21 forward sessions and 5 decisions. With no news (no keys), the stale-news fail-safe halted 4 of
+    them, and the rule stayed in cash (NAV 1.0032) against equal weight's 0.9765.
+  - **History check:** two consecutive passes passed `same_history`.
+  - **Time:** about 11 minutes a pass, mostly the full index rebuild.
+- **Stacked on PR #6:** `main` still has the pre-regeneration MARL fixtures, which fail against the retrained
+  local models. On top of PR #6 the suite passes.
+- **Not done: live feeds and the first real forward pass.** `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and
+  `SEC_USER_AGENT` are not set on this machine. The user sets them (`setx`), and the first real pass runs after
+  that.
+- **Files:** `src/aegis/forward.py`, `src/aegis/ingest.py`, `scripts/run_forward.py`, `scripts/run_baselines.py`,
+  `tests/test_forward.py`, `reports/forward/PROTOCOL.md`, `README.md`, `docs/PROJECT_STATUS.md`,
+  `docs/DATA_RIGHTS.md`, `docs/RUNBOOK.md`.

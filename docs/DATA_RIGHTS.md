@@ -60,3 +60,13 @@ Language Models*, arXiv:1908.10063.
   - Build the public copy from a clean export: code, configs, tests, docs and aggregate reports only. Leave out
     `data/`, `graphify-out/` and local paths.
   - Agree the release with the repository owner.
+
+## Forward paper trading (2026-11-29)
+
+- **Article bodies:** live Alpaca news is now fetched with summaries and bodies. It is stored locally in
+  `data/live/` (gitignored), like the snapshot.
+- **New provider:** forward news, from Alpaca's provider after its move away from Benzinga, goes only into a
+  separate forward index (`data/rag/forward_rag.duckdb`). Each item records its provider. Forward results are
+  labelled "new news provider, not yet audited" until coverage, timestamps and licence terms are audited, as
+  the provenance section above requires.
+- **Filings:** 8-K exhibits fetched for the forward period are stored in `data/forward/filings/` (gitignored).

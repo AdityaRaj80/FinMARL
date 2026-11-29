@@ -115,6 +115,10 @@ python scripts/redteam.py             # the four red-team demos
 - **Live feeds are off by default.** To run them, set `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and
   `SEC_USER_AGENT` in the environment, then run `python scripts/run_live.py --once`. They have only been tested
   offline so far.
+- **Forward paper trading:** after 17:00 New York, `python scripts/run_forward.py` runs the defaults on every
+  session since 2026-10-29. It needs the same three variables for news and filings. Its rules are in
+  [reports/forward/PROTOCOL.md](reports/forward/PROTOCOL.md), and its daily status goes to
+  `data/forward/status.json`. It is paper trading only: no orders are sent anywhere.
 
 ## Rebuilding the results
 
