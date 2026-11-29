@@ -730,3 +730,25 @@ is unchanged. No live feeds were contacted and no licensed inputs are committed.
   `docs/DATA_RIGHTS.md`, `docs/RUNBOOK.md`.
 - **PR:** https://github.com/AdityaRaj80/FinMARL/pull/7, `sussiboisource/forward` into `sussiboisource/regenerate`
   (stacked on PR #6). Merge order: #6, then #7.
+
+## 2026-11-29 — First real forward pass; risk-free lag fixed (branch `sussiboisource/forward`)
+
+- **Keys set:** the user set `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and `SEC_USER_AGENT` in the Windows user
+  environment. The runs read them from there; the values were never displayed.
+- **Pass 1** failed while building the index, after the feeds had worked:
+  - **Go-live** was recorded at 2026-11-29T09:34:13Z (`data/forward/state.json`).
+  - **Stored:** 928 news records (916 usable, all backfilled, all from **fiscal.ai**, Alpaca's new provider) and
+    2,885 SEC filing records.
+  - **Cause:** an all-NaT live `updated_utc` column turned the combined column into objects. Fixed with a test,
+    `3b240b6`.
+- **Pass 2** completed: 21 sessions and 5 decisions. 3 INTC buys were blocked by SEC-contradicted evidence.
+  It held 7 names, with NAV 1.0122 against 0.9765 for equal weight, and the history check passed.
+- **Bug found in pass 2's last decision (27 Nov):**
+  - FRED hadn't posted that day's T-bill rate yet, and the forward rate code only filled FRED's own dates. So
+    the decision saw a missing rate: it halted, and every lower bound was missing, which made its target all
+    cash.
+  - The next pass would have produced a different 27 Nov decision and failed the history check.
+- **Fix:** `aegis.forward.asof_rates` gives each session the latest published rate, at most 5 calendar days old.
+  This is data handling, not a rule change, and has a test.
+- **Pass 2's ledger is superseded:** moved, not deleted, to `data/forward/ledgers/superseded/`. Its 27 Nov trades
+  would only have executed at the 30 Nov open, so no forward trade was affected. Pass 3 runs on the fixed code.

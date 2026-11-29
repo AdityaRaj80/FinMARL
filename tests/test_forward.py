@@ -83,3 +83,11 @@ def test_combining_news_keeps_timestamps_as_dates():
     assert both.updated_utc.dtype == object  # the failure seen in the first real forward run
     both["updated_utc"] = pd.to_datetime(both.updated_utc, utc=True)
     assert str(both.updated_utc.dtype).startswith("datetime64") and both.updated_utc.isna().sum() == 2
+
+
+def test_a_session_after_the_last_published_rate_uses_that_rate():
+    published = pd.Series([4.0, 4.1], index=pd.to_datetime(["2026-11-24", "2026-11-25"]))
+    sessions = pd.to_datetime(["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-12-10"])
+    out = fw.asof_rates(published, sessions)
+    assert out.tolist()[:4] == [4.0, 4.1, 4.1, 4.1]  # 27 Nov: FRED hadn't posted it yet (the first live run's halt)
+    assert np.isnan(out.iloc[-1])  # too stale: the missing-rate fail-safe still applies

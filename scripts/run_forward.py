@@ -161,7 +161,7 @@ def riskfree(all_sessions):
         return snap
     t = pd.read_parquet(RF).set_index("date").dtb3
     fwd_sessions = all_sessions[all_sessions >= fw.START]
-    fwd = riskfree_from_tbill(t, fwd_sessions)
+    fwd = riskfree_from_tbill(fw.asof_rates(t, fwd_sessions), fwd_sessions)
     both = pd.concat([snap[snap.index < fw.START], fwd])
     days = pd.Series(both.index, index=both.index).diff().shift(-1).dt.days.fillna(1)
     both["rf_period"] = both.rf_annual * days / 365  # the last snapshot day now has a known next session

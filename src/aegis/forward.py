@@ -73,6 +73,17 @@ def usable_from(published, fetched, go_live):
     return published.where(backfilled | (published >= fetched), fetched), backfilled
 
 
+def asof_rates(series, sessions, limit=5):
+    """Each session's latest published rate (FRED posts T-bill rates a day or more late), at most `limit` days old."""
+    s = series.dropna().sort_index()
+    sessions = pd.DatetimeIndex(sessions)
+    i = s.index.searchsorted(sessions, side="right") - 1
+    ok = i >= 0
+    vals = np.where(ok, s.to_numpy()[np.maximum(i, 0)], np.nan)
+    age = (sessions - s.index[np.maximum(i, 0)]).days
+    return pd.Series(np.where(ok & (age <= limit), vals, np.nan), index=sessions)
+
+
 def _strip(rec):
     return {k: v for k, v in rec.items() if k not in ("seq", "prev", "hash")}
 
