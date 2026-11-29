@@ -728,3 +728,5 @@ is unchanged. No live feeds were contacted and no licensed inputs are committed.
 - **Files:** `src/aegis/forward.py`, `src/aegis/ingest.py`, `scripts/run_forward.py`, `scripts/run_baselines.py`,
   `tests/test_forward.py`, `reports/forward/PROTOCOL.md`, `README.md`, `docs/PROJECT_STATUS.md`,
   `docs/DATA_RIGHTS.md`, `docs/RUNBOOK.md`.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/7, `sussiboisource/forward` into `sussiboisource/regenerate`
+  (stacked on PR #6). Merge order: #6, then #7.
