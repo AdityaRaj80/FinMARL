@@ -30,15 +30,12 @@ def vectors(chunks) -> dict:
     return {h: STUB.encode(t) for h, t in zip(chunks.text_hash, chunks.text)}
 
 
-def live(tmp_path, rows, name="live.duckdb", embed=True):
+def live(tmp_path, rows, name="live.duckdb"):
     docs, tickers = frames(rows)
     ch = corpus.chunks(docs)
     db = tmp_path / name
-    index.build(docs, tickers, ch, db, kind="live")
-    con = index.connect(db)
-    if embed:
-        con.executemany("insert or ignore into vectors values (?, ?)", [(h, v.tolist()) for h, v in vectors(ch).items()])
-    return db, con
+    index.build(docs, tickers, ch, db, kind="live", vectors=vectors(ch))
+    return db, index.connect(db)
 
 
 def retriever(tmp_path, con, cache="cache.sqlite", **kw):
@@ -58,7 +55,7 @@ def random_rows(rng, n, prefix, days):
 
 
 def snapshot(items):
-    return [(i["chunk_id"], i["score"], i["version"]) for i in items]
+    return items  # every field of every item must stay the same
 
 
 # -- T2: appending never changes a result at a cutoff at or before the watermark --
@@ -135,6 +132,10 @@ def test_append_refuses_missing_vectors_and_past_time(tmp_path):
     index.append(con, edit[0], edit[1], vectors(ech), indexed_at=at("2022-01-06"))
     assert con.execute("select version, count(*) from chunks where doc_id = 'a1' group by 1 order by 1").fetchall() \
         == [(1, 2), (2, 2)]
+    lone = frames([article("a1", "2022-01-07", "Microsoft cloud deal signed", body="Totally unrelated text. " * 5)])
+    lone[0]["version"] = 3
+    index.append(con, lone[0], lone[1], vectors(corpus.chunks(lone[0])), indexed_at=at("2022-01-07"))
+    assert con.execute("select cluster_id from docs where doc_id = 'a1' and version = 3").fetchone()[0] == "a1@v3"
     con.close()
 
     research = tmp_path / "research.duckdb"
@@ -158,19 +159,30 @@ def test_watermark_is_monotonic(tmp_path):
         index.append(con, docs, tickers, vectors(corpus.chunks(docs)), indexed_at=at("2022-01-05"))
 
 
-def test_version_without_vectors_never_hides_the_earlier_one(tmp_path):
-    v1 = frames([article("e1", "2022-01-04", "Apple outlook", body="Apple iPhone demand lifts its outlook. " * 3)])
-    v2 = frames([article("e1", "2022-01-06", "Apple outlook cut", body="Apple cuts its outlook on weak demand. " * 3)])
-    docs = pd.concat([v1[0], v2[0].assign(version=2)], ignore_index=True)
-    docs["version"] = docs.version.fillna(1).astype(int)
+def test_live_index_never_holds_an_unembedded_chunk(tmp_path):
+    docs, tickers = frames([article("a1", "2022-01-03", "Apple iPhone sales rise", body="Apple sold more. " * 5)])
     ch = corpus.chunks(docs)
+    partial = dict(list(vectors(ch).items())[:-1])
     db = tmp_path / "live.duckdb"
-    index.build(docs, v1[1], ch, db, kind="live")
+    with pytest.raises(ValueError, match="vector"):
+        index.build(docs, tickers, ch, db, kind="live", vectors=partial)
     con = index.connect(db)
-    one = ch[ch.version == 1]
-    con.executemany("insert into vectors values (?, ?)", [(h, v.tolist()) for h, v in vectors(one).items()])
-    got = retriever(tmp_path, con).retrieve("AAPL", at("2022-01-08"), "company", "Apple outlook demand", k=20)
-    assert [(i["doc_id"], i["version"]) for i in got] == [("e1", 1)]
+    with pytest.raises(index.SchemaError):  # nothing usable was written
+        index.check_schema(con)
+    assert con.execute("select count(*) from vectors").fetchone()[0] == 0
+    con.close()
+    index.build(docs, tickers, ch, db, kind="live", vectors=vectors(ch))
+    more = frames([article("a2", "2022-01-04", "Apple outlook raised", body="")])
+    with pytest.raises(ValueError, match="vector"):  # a rebuild missing a vector leaves the old index intact
+        index.build(*more, corpus.chunks(more[0]), db, kind="live")
+    con = index.connect(db)
+    assert con.execute("select distinct doc_id from docs").fetchall() == [("a1",)]
+    con.close()
+    with pytest.raises(ValueError, match="live"):  # vectors added later would expose old chunks
+        index.embed(db)
+    research = tmp_path / "research.duckdb"
+    index.build(docs, tickers, ch, research, vectors=partial)  # a research index may be embedded later
+    assert index.connect(research, read_only=True).execute("select count(*) from vectors").fetchone()[0] == 1
 
 
 # -- the cache holds only results that can never change --
@@ -193,6 +205,45 @@ def test_cutoff_after_watermark_not_cached(tmp_path):
     other.search("AAPL", at("2022-01-03"), "company", "Apple iPhone sales", k=5)
     assert rows() == 3
     assert con.execute("select 1").fetchone() == (1,)  # the caller's connection is left open
+
+
+def test_allowlist_is_part_of_the_cache_key(tmp_path):
+    db, con = live(tmp_path, [article("ok", "2022-01-03", "Apple EPS beats"),
+                              article("no", "2022-01-03", "Apple EPS beats copy", source="scraped")])
+    q = ("AAPL", at("2022-01-03"), "company", "Apple EPS beats")
+    narrow = Retriever(None, tmp_path / "c.sqlite", None, REGISTRY, embedder=StubEmbedder(), allowed=["alpaca"], con=con)
+    wide = Retriever(None, tmp_path / "c.sqlite", None, REGISTRY, embedder=StubEmbedder(),
+                     allowed=[("scraped", "*"), "alpaca"], con=con)
+    assert [i["doc_id"] for i in narrow.retrieve(*q, k=5)] == ["ok"]
+    assert sorted(i["doc_id"] for i in wide.retrieve(*q, k=5)) == ["no", "ok"]
+    assert [i["doc_id"] for i in narrow.retrieve(*q, k=5)] == ["ok"]  # its own entry, not wide's
+
+
+def test_research_cache_follows_vectors_and_rebuilds(tmp_path):
+    docs, tickers = frames([article("a1", "2022-01-03", "Apple iPhone sales rise", body="Apple sold more. " * 5),
+                            article("a2", "2022-01-03", "Apple supplier news", body="Suppliers shipped. " * 5)])
+    ch = corpus.chunks(docs)
+    db = tmp_path / "research.duckdb"
+    index.build(docs, tickers, ch, db)  # no vectors yet: keyword-only
+    q = ("AAPL", at("2022-01-03"), "company", "Apple iPhone sales")
+
+    def ask():
+        r = Retriever(db, tmp_path / "c.sqlite", None, REGISTRY, embedder=StubEmbedder(), allowed=ALLOWED)
+        out = r.search(*q, k=5)
+        r.con.close()
+        assert out["complete"]
+        return [(i["chunk_id"], i["score"]) for i in out["items"]]
+
+    keyword = ask()
+    con = index.connect(db)
+    con.executemany("insert into vectors values (?, ?)", [(h, v.tolist()) for h, v in vectors(ch).items()])
+    con.close()
+    dense = ask()
+    assert dense != keyword  # embedding in place is not served the keyword-only entry
+    rows = lambda: sqlite3.connect(tmp_path / "c.sqlite").execute("select count(*) from results").fetchone()[0]
+    assert rows() == 2
+    index.build(docs.iloc[:1], tickers, ch[ch.doc_id == "a1"], db)  # a rebuild with less in it
+    assert [c for c, _ in ask()] != [c for c, _ in dense] and rows() == 3
 
 
 # -- incremental templates and clusters equal the bulk build --
@@ -219,7 +270,8 @@ def test_incremental_clusters_match_bulk(tmp_path):
     cuts = sorted({0, *rng.integers(1, len(bulk), 5).tolist(), len(bulk)})
     first = bulk.iloc[:cuts[1]]
     db = tmp_path / "inc.duckdb"
-    index.build(first, tickers[tickers.doc_id.isin(first.doc_id)], corpus.chunks(first), db, kind="live")
+    fch = corpus.chunks(first)
+    index.build(first, tickers[tickers.doc_id.isin(first.doc_id)], fch, db, kind="live", vectors=vectors(fch))
     con = index.connect(db)
     for i, (a, b) in enumerate(zip(cuts[1:-1], cuts[2:])):
         batch = bulk.iloc[a:b].drop(columns=["template", "cluster_id"])

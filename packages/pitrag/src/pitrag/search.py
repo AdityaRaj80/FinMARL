@@ -51,8 +51,11 @@ class Retriever:
     The cache is SQLite (WAL) because DuckDB lets only one process open a file for writing. It holds
     query vectors (H5) and whole results, so a replay costs a lookup. Results are cached only for a
     cutoff at or before the index watermark (read at call time), since only those can never change; the
-    key is (cache_salt, model, registry digest, ticker, cutoff, view, query, k). `cache_salt` names the
-    configuration (the service passes Settings.version()). search() says whether a result is complete.
+    key is (cache_salt, model, registry digest, allowlist, ticker, cutoff, view, query, k). A live index
+    only ever appends past its watermark, so that is enough; a research index can be rebuilt or embedded
+    in place, so its key also holds the build time, the vector count at call time and the filings build.
+    `cache_salt` names the configuration (the service passes Settings.version()). search() says whether a
+    result is complete.
 
     `con`, when given, is used instead of opening `db` read-only (the service passes its one connection)
     and is never closed here.
@@ -70,7 +73,9 @@ class Retriever:
                  cache_salt: str = "", con: duckdb.DuckDBPyConnection | None = None):
         if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
             raise ValueError("allowed sources must be given (H10)")
-        self.sources = list(dict.fromkeys(a if isinstance(a, str) else a[0] for a in allowed))
+        allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
+        self.sources = list(dict.fromkeys(a[0] for a in allowed))
+        self.allowed_key = sorted(set(allowed))  # H10: different allowlists never share cached results
         self.con = con if con is not None else connect(db, read_only=True)
         self.cache_salt = cache_salt
         self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
@@ -102,6 +107,7 @@ class Retriever:
         # describes the corpus in the ledger; no longer part of the cache key
         self.version = (f"{Path(db).name if db else 'connection'}|{meta['built_at']}|{self.model}|{self.n_vectors}"
                         f"|filings {filed}")
+        self.built_at, self.filed = meta["built_at"], filed
         self.ledger = Ledger(ledger) if ledger else None
         self._embedder = embedder  # tests pass a stub; otherwise loaded on first dense query
         self.registry = registry
@@ -165,7 +171,7 @@ class Retriever:
 
     def _dense(self, query: str) -> pd.DataFrame:
         # a live index gains vectors with every append, so its count at open time does not decide
-        if not self.dense or not (self.n_vectors or self.live):
+        if not self.dense or not (self._n_vectors or self.live):
             return pd.DataFrame(columns=["cid", "s"])
         v = self._qvec(query)
         return self.con.execute(f"""
@@ -191,10 +197,14 @@ class Retriever:
             self.cutoff_policy(cutoff, holdout)
         mark = watermark(self.con)
         complete = mark is not None and cutoff <= mark
+        # vectors are counted per call: a research index gains them while it is embedded
+        self._n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if self.dense else 0
         # dense or keyword-only search give different results, so the model slot says which ran
-        key = hashlib.sha256(json.dumps([self.cache_salt, self.model if self.dense else "keyword-only",
-                                         self.registry_digest, ticker, cutoff.isoformat(), view, query, k]
-                                        ).encode()).hexdigest()
+        parts = [self.cache_salt, self.model if self.dense else "keyword-only", self.registry_digest,
+                 self.allowed_key, ticker, cutoff.isoformat(), view, query, k]
+        if not self.live:  # a research index can be rebuilt or embedded in place: its identity is in the key
+            parts += [self.built_at, self._n_vectors, self.filed]
+        key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
         row = self.cache.execute("select items from results where key = ?", [key]).fetchone() if complete else None
         if row:
             items, n_cand = json.loads(row[0]), None

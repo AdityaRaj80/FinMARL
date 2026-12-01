@@ -74,8 +74,35 @@ def _postings(where: str) -> str:
         select tf.term, tf.cid, tf.tf, c.eff_at from tf join chunks c using (cid)"""
 
 
-def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = "research") -> None:
-    """(Re)build every table except `vectors`, which is kept and only ever added to.
+def _given(vectors: dict | None, hashes) -> dict[str, np.ndarray]:
+    given = {h: np.asarray(vectors[h], dtype=np.float32).ravel() for h in hashes if h in (vectors or {})}
+    if any(v.shape != (DIM,) for v in given.values()):
+        raise ValueError(f"every vector must have {DIM} dimensions")
+    return given
+
+
+def _missing(con, hashes, given: dict) -> list[str]:
+    """Text hashes with neither a vector in `given` nor one stored in the vectors table."""
+    need = [h for h in hashes if h not in given]
+    if not need:
+        return []
+    stored = {r[0] for r in con.execute("select text_hash from vectors where list_contains(?, text_hash)",
+                                        [need]).fetchall()}
+    return [h for h in need if h not in stored]
+
+
+def _vector_frame(given: dict) -> pa.Table:
+    flat = np.concatenate(list(given.values())) if given else np.zeros(0, np.float32)
+    return pa.table({"h": list(given), "vec": pa.FixedSizeListArray.from_arrays(pa.array(flat), DIM)})
+
+
+def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = "research",
+          vectors: dict[str, np.ndarray] | None = None) -> None:
+    """(Re)build every table except `vectors`, which is kept and only ever added to (`vectors` given here
+    are added first).
+
+    A live index never holds a chunk without its vector (spec §5.3): for kind "live" every chunk's
+    text_hash must have a vector, given or already stored, or nothing is rebuilt and ValueError is raised.
 
     News bodies are dropped (the chunks hold them) except in a live index, where append() needs the
     recent ones for clusters; filings keep theirs for verify().
@@ -94,6 +121,17 @@ def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = 
     if "indexed_at" not in chunks:
         chunks["indexed_at"] = pd.Series(pd.NaT, index=chunks.index, dtype="datetime64[ns, UTC]")
     con = connect(db)
+    con.execute(f"create table if not exists vectors (text_hash varchar primary key, vec float[{DIM}])")
+    hashes = sorted(set(chunks.text_hash))
+    given = _given(vectors, hashes)
+    missing = _missing(con, hashes, given) if kind == "live" else []
+    if missing:
+        con.close()
+        raise ValueError(f"{len(missing)} chunk text(s) have no vector (e.g. {missing[0]}): "
+                         "a live index never holds a chunk without its vector")
+    con.register("new_vecs", _vector_frame(given))
+    con.execute(f"insert or ignore into vectors select h, vec::float[{DIM}] from new_vecs")
+    con.unregister("new_vecs")
     con.register("d", docs if keep_body else docs.drop(columns=["body"], errors="ignore"))
     con.register("t", tickers)
     con.register("c", chunks)
@@ -115,11 +153,10 @@ def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = 
     con.execute("""create or replace table chunks as
         select c.*, coalesce(l.n, 0)::integer as n_terms
         from chunks c left join (select cid, sum(tf) as n from postings group by cid) l using (cid) order by cid""")
-    con.execute(f"create table if not exists vectors (text_hash varchar primary key, vec float[{DIM}])")
     mark = con.execute("select max(available_at) from chunks").fetchone()[0]
     con.execute("""create or replace table meta as select * from (values ('built_at', ?), ('embed_model', ?),
                    ('schema', ?), ('index_kind', ?), ('watermark', ?)) m(key, value)""",
-                [time.strftime("%Y-%m-%dT%H:%M:%S"), MODEL, SCHEMA, kind,
+                [pd.Timestamp.now(tz="UTC").isoformat(), MODEL, SCHEMA, kind,
                  utc(mark).isoformat() if mark is not None else None])
     con.close()
 
@@ -174,13 +211,8 @@ def append(con: duckdb.DuckDBPyConnection, docs: pd.DataFrame, tickers: pd.DataF
         return 0
     ch["indexed_at"] = indexed_at
     hashes = sorted(set(ch.text_hash))
-    given = {h: np.asarray(vectors[h], dtype=np.float32).ravel() for h in hashes if h in vectors}
-    if any(v.shape != (DIM,) for v in given.values()):
-        raise ValueError(f"every vector must have {DIM} dimensions")
-    need = [h for h in hashes if h not in given]
-    stored = {r[0] for r in con.execute("select text_hash from vectors where list_contains(?, text_hash)",
-                                        [need]).fetchall()} if need else set()
-    missing = [h for h in need if h not in stored]
+    given = _given(vectors, hashes)
+    missing = _missing(con, hashes, given)
     if missing:
         raise ValueError(f"{len(missing)} chunk text(s) have no vector, given or stored (e.g. {missing[0]}): "
                          "a chunk is appended only together with its vector")
@@ -188,9 +220,7 @@ def append(con: duckdb.DuckDBPyConnection, docs: pd.DataFrame, tickers: pd.DataF
     tables = {t: [r[0] for r in con.execute(f"describe {t}").fetchall()] for t in ("docs", "doc_tickers")}
     d = docs[[c for c in docs.columns if c in tables["docs"]]]
     t = tickers[tickers.doc_id.isin(docs.doc_id)][[c for c in tickers.columns if c in tables["doc_tickers"]]]
-    b = pa.table({"h": list(given), "vec": pa.FixedSizeListArray.from_arrays(
-        pa.array(np.concatenate(list(given.values())) if given else np.zeros(0, np.float32)), DIM)})
-    frames = {"new_docs": d, "new_tickers": t, "new_chunks": ch, "new_vecs": b}
+    frames = {"new_docs": d, "new_tickers": t, "new_chunks": ch, "new_vecs": _vector_frame(given)}
     for name, frame in frames.items():
         con.register(name, frame)
     con.execute("begin transaction")
@@ -238,7 +268,18 @@ def import_vectors(old_db: Path, db: Path) -> int:
 
 
 def embed(db: Path, batch: int = 128) -> None:
-    """Embed every chunk text that has no vector yet. Safe to stop and rerun."""
+    """Embed every chunk text of a research index that has no vector yet. Safe to stop and rerun.
+
+    A live index is refused: its chunks arrive with their vectors (build/append), and a vector added
+    later would expose an old chunk at cutoffs already answered (spec §5.3).
+    """
+    con = connect(db, read_only=True)
+    try:
+        kind = check_schema(con)["index_kind"]
+    finally:
+        con.close()
+    if kind == "live":
+        raise ValueError("embed() refuses a live index: pass vectors to build() or append() instead")
     import torch
     from sentence_transformers import SentenceTransformer
 

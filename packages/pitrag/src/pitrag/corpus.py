@@ -127,8 +127,8 @@ def incremental(con, docs: pd.DataFrame) -> pd.DataFrame:
     rows["template"] = templates(rows.headline)
     recent = rows[rows.available_at >= since]
     rows.loc[recent.index, "cluster_id"] = _cluster_ids(
-        list(zip(recent.doc_id, recent.version)), recent.doc_id, recent.available_at, recent.headline,
-        recent.body, [None if n else c for n, c in zip(recent.new, recent.cluster_id)])
+        list(zip(recent.doc_id, recent.version)), _names(recent.doc_id, recent.version), recent.available_at,
+        recent.headline, recent.body, [None if n else c for n, c in zip(recent.new, recent.cluster_id)])
     new = rows[rows.new].reset_index(drop=True)  # same order as docs
     docs["template"] = new.template.astype(bool).to_numpy()
     docs["cluster_id"] = new.cluster_id.astype(str).to_numpy()
@@ -143,14 +143,20 @@ def _shingles(text: str) -> list[bytes]:
 
 def clusters(docs: pd.DataFrame) -> list[str]:
     """H4: in availability order, join the cluster of the earliest similar article from the last CLUSTER_DAYS."""
-    return _cluster_ids(list(docs.doc_id), docs.doc_id, docs.available_at, docs.headline, docs.body,
-                        [None] * len(docs))
+    names = _names(docs.doc_id, docs.version) if "version" in docs else list(docs.doc_id)
+    return _cluster_ids(list(docs.doc_id), names, docs.available_at, docs.headline, docs.body, [None] * len(docs))
 
 
-def _cluster_ids(keys, doc_ids, times, headlines, bodies, fixed) -> list[str]:
+def _names(doc_ids, versions) -> list[str]:
+    """The name of a cluster a document starts: its doc_id, or `doc@vN` for version N >= 2, so an edit that
+    starts its own cluster never shares a name with the original's."""
+    return [d if int(v) == 1 else f"{d}@v{int(v)}" for d, v in zip(doc_ids, versions)]
+
+
+def _cluster_ids(keys, names, times, headlines, bodies, fixed) -> list[str]:
     """Rows in availability order. A row with a `fixed` cluster id (already indexed) keeps it and is only a
     match for later rows; any other row joins the cluster of the earliest similar row within CLUSTER_DAYS
-    (ties broken on the key), or starts one named by its doc_id, so ids never depend on batch boundaries."""
+    (ties broken on the key), or starts one under its own name, so ids never depend on batch boundaries."""
     from datasketch import MinHash, MinHashLSH
 
     lsh = MinHashLSH(threshold=CLUSTER_SIM, num_perm=NUM_PERM)
@@ -158,10 +164,10 @@ def _cluster_ids(keys, doc_ids, times, headlines, bodies, fixed) -> list[str]:
     window = pd.Timedelta(days=CLUSTER_DAYS)
     sigs = MinHash.generator((_shingles(h + " " + b[:600]) for h, b in zip(headlines, bodies)),
                              num_perm=NUM_PERM, seed=1)
-    for key, doc_id, t, m, cid in zip(keys, doc_ids, times, sigs, fixed):
+    for key, name, t, m, cid in zip(keys, names, times, sigs, fixed):
         if cid is None:
             near = sorted((seen[d][0], d) for d in lsh.query(m) if t - seen[d][0] <= window)
-            cid = seen[near[0][1]][1] if near else doc_id
+            cid = seen[near[0][1]][1] if near else name
         seen[key] = (t, cid)
         out.append(cid)
         lsh.insert(key, m)

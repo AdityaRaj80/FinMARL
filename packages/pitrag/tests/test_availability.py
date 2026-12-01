@@ -28,15 +28,11 @@ def frames(rows):
 
 
 def finish(tmp_path, docs, tickers, chunks, name="rag.duckdb", kind="research", unembedded=()):
-    """Build the index and add stub vectors for every chunk except those in `unembedded` (chunk ids)."""
+    """Build the index with stub vectors for every chunk except those in `unembedded` (chunk ids)."""
     db = tmp_path / name
-    index.build(docs, tickers, chunks, db, kind=kind)
-    con = index.connect(db)
     stub = StubEmbedder()
-    con.executemany("insert or ignore into vectors values (?, ?)",
-                    [(h, stub.encode(t).tolist())
-                     for h, t, c in zip(chunks.text_hash, chunks.text, chunks.chunk_id) if c not in unembedded])
-    con.close()
+    vecs = {h: stub.encode(t) for h, t, c in zip(chunks.text_hash, chunks.text, chunks.chunk_id) if c not in unembedded}
+    index.build(docs, tickers, chunks, db, kind=kind, vectors=vecs)
     return db
 
 
@@ -50,28 +46,30 @@ UNEMBEDDED = [article("v1", "2022-01-03", "Apple iPhone sales rise", body=""),
               article("n1", "2022-01-03", "Apple iPhone sales rise in China", body="")]
 
 
-def test_unembedded_chunk_not_retrieved_from_live_index(tmp_path):
+def test_live_index_refuses_unembedded_chunk_research_keeps_it(tmp_path):
     docs, tickers, chunks = frames(UNEMBEDDED)
-    db = finish(tmp_path, docs, tickers, chunks, kind="live", unembedded={"n1#h"})
+    with pytest.raises(ValueError, match="vector"):  # a live index never holds a chunk without its vector
+        finish(tmp_path, docs, tickers, chunks, kind="live", unembedded={"n1#h"})
+    db = finish(tmp_path, docs, tickers, chunks, name="full.duckdb", kind="live")
     got = retriever(tmp_path, db).retrieve("AAPL", at("2022-01-05"), "company", "Apple iPhone sales China", k=20)
-    assert ids(got) == ["v1"]
+    assert set(ids(got)) == {"v1", "n1"}
     research = finish(tmp_path, docs, tickers, chunks, name="research.duckdb", unembedded={"n1#h"})
     got = retriever(tmp_path, research, "c2.sqlite").retrieve("AAPL", at("2022-01-05"), "company",
                                                               "Apple iPhone sales China", k=20)
     assert set(ids(got)) == {"v1", "n1"}  # a research index keeps keyword-only chunks, as in Phase 1
 
 
-def test_unembedded_chunk_never_returned(tmp_path):
-    docs, tickers, chunks = frames(UNEMBEDDED)
-    chunks["indexed_at"] = pd.Series(pd.NaT, index=chunks.index, dtype="datetime64[ns, UTC]")
-    db = finish(tmp_path, docs, tickers, chunks, kind="live", unembedded={"n1#h"})
-    for cutoff in (at("2022-01-03"), at("2022-01-05"), at("2023-01-01")):
-        got = retriever(tmp_path, db).retrieve("AAPL", cutoff, "company", "Apple iPhone sales China", k=20)
-        assert "n1" not in ids(got)
+def test_unembedded_chunk_never_enters_a_live_index(tmp_path):
+    docs, tickers, chunks = frames(UNEMBEDDED[:1])
+    db = finish(tmp_path, docs, tickers, chunks, kind="live")
     late = frames([article("n2", "2022-01-06", "Apple iPhone sales slow", body="")])
     con = index.connect(db)
     with pytest.raises(ValueError, match="vector"):
         index.append(con, late[0], late[1], {}, indexed_at=at("2022-01-06"))
+    assert con.execute("select count(*) from chunks where doc_id = 'n2'").fetchone()[0] == 0
+    con.close()
+    with pytest.raises(ValueError, match="live"):
+        index.embed(db)
 
 
 # -- H3 live: an edit is a new version with its own availability --

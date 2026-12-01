@@ -5,7 +5,7 @@ import pytest
 
 from pitrag import index
 from pitrag.finance import filings
-from pitrag_fixtures import article, at, build
+from pitrag_fixtures import StubEmbedder, article, at, build
 
 ROWS = [
     article("a1", "2022-01-03", "Apple reports record iPhone sales", body="Apple said iPhone sales rose. " * 5),
@@ -54,7 +54,8 @@ def test_frame_supplied_columns_are_kept(tmp_path):
     con = index.connect(tmp_path / "f.duckdb", read_only=True)
     assert con.execute("select provider, version from docs").fetchall() == [("sec", 1)]
     docs = docs.assign(provider="custom", version=3, backfilled=True)
-    index.build(docs, tickers, chunks, tmp_path / "g.duckdb", kind="live")
+    index.build(docs, tickers, chunks, tmp_path / "g.duckdb", kind="live",
+                vectors={h: StubEmbedder().encode(t) for h, t in zip(chunks.text_hash, chunks.text)})
     con = index.connect(tmp_path / "g.duckdb", read_only=True)
     assert con.execute("select provider, version, backfilled from docs").fetchall() == [("custom", 3, True)]
     assert con.execute("select distinct version from chunks").fetchall() == [(3,)]
