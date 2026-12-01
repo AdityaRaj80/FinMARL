@@ -48,5 +48,5 @@ class Retriever(_search.Retriever):
                  filings: Path | None = sec.FDB):
         super().__init__(db, cache, ledger, Registry.from_mapping(universe()["universe"], ALIASES),
                          embedder=embedder, dense=dense, filings=filings, allowed=ALLOWED_SOURCES,
-                         cutoff_policy=dev_cutoff_policy)
+                         cutoff_policy=dev_cutoff_policy, cache_salt="aegis")
         self.sector = {t: self.registry.get(t).sector for t in self.registry.tickers}  # {ticker: sector}, as before

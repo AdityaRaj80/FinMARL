@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pandas as pd
 
@@ -26,7 +27,7 @@ from .entities import Registry
 from .evidence import Ledger, best_span, confidence, flag_conflicts
 from .finance import filings as _filings
 from .finance.numbers import numbers
-from .index import STOPWORDS, TOKEN_RE, check_schema, connect, utc
+from .index import STOPWORDS, TOKEN_RE, check_schema, connect, utc, watermark
 
 K1, B, RRF_K, POOL = 1.2, 0.75, 60, 100
 BGE_QUERY = "Represent this sentence for searching relevant passages: "
@@ -48,7 +49,13 @@ class Retriever:
     """Many Retrievers, in one process or several, may share the index, the cache and the ledger.
 
     The cache is SQLite (WAL) because DuckDB lets only one process open a file for writing. It holds
-    query vectors (H5) and whole results keyed by the corpus version, so a replay costs a lookup.
+    query vectors (H5) and whole results, so a replay costs a lookup. Results are cached only for a
+    cutoff at or before the index watermark (read at call time), since only those can never change; the
+    key is (cache_salt, model, registry digest, ticker, cutoff, view, query, k). `cache_salt` names the
+    configuration (the service passes Settings.version()). search() says whether a result is complete.
+
+    `con`, when given, is used instead of opening `db` read-only (the service passes its one connection)
+    and is never closed here.
 
     `registry` supplies tickers, sector peers and issuer names. `allowed` lists the sources cleared for
     this use (H10) and must be given: None is refused, never read as "everything". Until (source,
@@ -59,11 +66,13 @@ class Retriever:
     def __init__(self, db: Path, cache: Path, ledger: Path | None, registry: Registry, embedder=None,
                  dense: bool = True, filings: Path | None = None,
                  allowed: Iterable[str | tuple[str, str]] | None = None,
-                 cutoff_policy: Callable[[pd.Timestamp, bool], None] | None = None):
+                 cutoff_policy: Callable[[pd.Timestamp, bool], None] | None = None,
+                 cache_salt: str = "", con: duckdb.DuckDBPyConnection | None = None):
         if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
             raise ValueError("allowed sources must be given (H10)")
         self.sources = list(dict.fromkeys(a if isinstance(a, str) else a[0] for a in allowed))
-        self.con = connect(db, read_only=True)
+        self.con = con if con is not None else connect(db, read_only=True)
+        self.cache_salt = cache_salt
         self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
         for attempt in range(200):  # switching to WAL can fail at once, without waiting, while another process sets up
             try:
@@ -78,6 +87,7 @@ class Retriever:
         meta = check_schema(self.con)  # SchemaError for an index built before schema 2: rebuild it
         self.model = meta["embed_model"]
         self.live = meta["index_kind"] == "live"  # live: a chunk is searchable only with its vector (spec §5.3)
+        self.dense = dense
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0
         # every filing check runs against `filings` (None or a missing file: items say "not_checked")
         self.filings = Path(filings) if filings and Path(filings).exists() else None
@@ -89,10 +99,13 @@ class Retriever:
             finally:
                 fc.close()
         # vectors are added after a build, so their count is part of the version; so is the filings build
-        self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}|{self.n_vectors}|filings {filed}"
+        # describes the corpus in the ledger; no longer part of the cache key
+        self.version = (f"{Path(db).name if db else 'connection'}|{meta['built_at']}|{self.model}|{self.n_vectors}"
+                        f"|filings {filed}")
         self.ledger = Ledger(ledger) if ledger else None
         self._embedder = embedder  # tests pass a stub; otherwise loaded on first dense query
         self.registry = registry
+        self.registry_digest = registry.digest()
         self.cutoff_policy = cutoff_policy
 
     # -- query vectors are cached, so replays are exact (H5) --
@@ -121,16 +134,17 @@ class Retriever:
             where = """c.available_at > ?
                        and ((t.ticker = ? and list_contains(?, t.relevance)) or list_contains(?, t.ticker))"""
             params = [cutoff - lookback, ticker, list(rel), peers]
-        embedded = "and c.text_hash in (select text_hash from vectors)" if self.live else ""
+        embedded = "and {}text_hash in (select text_hash from vectors)" if self.live else ""
         # H1 and H10 before any scoring. Then each document keeps only its latest version available at the
-        # cutoff, taken over all its chunks: a newer version outside the view's window still hides the old one.
+        # cutoff, taken over all its chunks: a newer version outside the view's window still hides the old one,
+        # but in a live index only once it is searchable (embedded), so a version without vectors hides nothing.
         sql = f"""with base as (
                       select distinct c.cid, c.doc_id, c.version from chunks c join doc_tickers t using (doc_id)
                       join docs d on d.doc_id = c.doc_id and d.version = c.version
-                      where c.eff_at <= ? and list_contains(?, d.source) {embedded} and {where}),
+                      where c.eff_at <= ? and list_contains(?, d.source) {embedded.format('c.')} and {where}),
                   latest as (
                       select doc_id, max(version) as version from chunks
-                      where eff_at <= ? and doc_id in (select doc_id from base) group by doc_id)
+                      where eff_at <= ? {embedded.format('')} and doc_id in (select doc_id from base) group by doc_id)
                   select b.cid from base b semi join latest l on b.doc_id = l.doc_id and b.version = l.version"""
         params = [cutoff, list(self.sources), *params, cutoff]
         return self.con.execute(sql, params).to_arrow_table()  # a table: .arrow() is a one-shot stream
@@ -150,7 +164,8 @@ class Retriever:
             group by p.cid order by s desc, p.cid limit {POOL}""", {"q": qterms, "cut": cutoff}).df()
 
     def _dense(self, query: str) -> pd.DataFrame:
-        if not self.n_vectors:
+        # a live index gains vectors with every append, so its count at open time does not decide
+        if not self.dense or not (self.n_vectors or self.live):
             return pd.DataFrame(columns=["cid", "s"])
         v = self._qvec(query)
         return self.con.execute(f"""
@@ -160,6 +175,13 @@ class Retriever:
 
     def retrieve(self, ticker: str, cutoff, view: str, query: str, k: int = 8,
                  agent: str | None = None, reason: str | None = None, holdout: bool = False) -> list[dict]:
+        """The ranked items alone (AEGIS's interface); search() also says whether they are complete."""
+        return self.search(ticker, cutoff, view, query, k, agent=agent, reason=reason, holdout=holdout)["items"]
+
+    def search(self, ticker: str, cutoff, view: str, query: str, k: int = 8,
+               agent: str | None = None, reason: str | None = None, holdout: bool = False) -> dict:
+        """{"items": [...], "complete": cutoff <= watermark}. Only complete results can never change, so only
+        they are cached; a later cutoff is answered from what the index holds now."""
         t0 = time.time()
         self.registry.get(ticker)  # ValueError for a ticker the registry does not know
         if view not in VIEWS:
@@ -167,8 +189,13 @@ class Retriever:
         cutoff = utc(cutoff)
         if self.cutoff_policy:  # H8: the caller's date wall, e.g. frozen periods that need an explicit request
             self.cutoff_policy(cutoff, holdout)
-        key = hashlib.sha256(json.dumps([self.version, ticker, cutoff.isoformat(), view, query, k]).encode()).hexdigest()
-        row = self.cache.execute("select items from results where key = ?", [key]).fetchone()
+        mark = watermark(self.con)
+        complete = mark is not None and cutoff <= mark
+        # dense or keyword-only search give different results, so the model slot says which ran
+        key = hashlib.sha256(json.dumps([self.cache_salt, self.model if self.dense else "keyword-only",
+                                         self.registry_digest, ticker, cutoff.isoformat(), view, query, k]
+                                        ).encode()).hexdigest()
+        row = self.cache.execute("select items from results where key = ?", [key]).fetchone() if complete else None
         if row:
             items, n_cand = json.loads(row[0]), None
         else:
@@ -186,16 +213,17 @@ class Retriever:
             for it in items:
                 it.setdefault("verification", {"status": "not_checked"})
                 it["confidence"] = confidence(it)
-            self.cache.execute("insert or ignore into results values (?, ?)", [key, json.dumps(items)])
+            if complete:
+                self.cache.execute("insert or ignore into results values (?, ?)", [key, json.dumps(items)])
             items = json.loads(json.dumps(items))  # a hit and a miss return exactly the same objects
         if self.ledger:
             self.ledger.append({"agent": agent, "reason": reason, "ticker": ticker, "cutoff": cutoff.isoformat(),
                                 "view": view, "query": query, "k": k, "holdout": holdout, "corpus": self.version,
-                                "candidates": n_cand, "cached": n_cand is None,
+                                "candidates": n_cand, "cached": n_cand is None, "complete": complete,
                                 "latency_ms": round(1000 * (time.time() - t0)),
                                 "results": [[i["chunk_id"], i["score"], i["verification"]["status"], i["confidence"]]
                                             for i in items]})
-        return items
+        return {"items": items, "complete": complete}
 
     def _evidence(self, ticker, cutoff, view, qterms, rrf, k) -> list[dict]:
         info = self.con.execute("""

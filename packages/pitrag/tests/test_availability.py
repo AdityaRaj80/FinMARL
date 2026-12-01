@@ -61,7 +61,6 @@ def test_unembedded_chunk_not_retrieved_from_live_index(tmp_path):
     assert set(ids(got)) == {"v1", "n1"}  # a research index keeps keyword-only chunks, as in Phase 1
 
 
-@pytest.mark.xfail(strict=True, reason="append arrives in Task 9")
 def test_unembedded_chunk_never_returned(tmp_path):
     docs, tickers, chunks = frames(UNEMBEDDED)
     chunks["indexed_at"] = pd.Series(pd.NaT, index=chunks.index, dtype="datetime64[ns, UTC]")
