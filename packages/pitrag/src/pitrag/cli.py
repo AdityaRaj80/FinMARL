@@ -196,6 +196,9 @@ def cmd_serve(args, settings: Settings) -> int:
             print(f"refusing to bind {args.host}: a non-local bind needs the PITRAG_TOKEN environment variable "
                   "(clients then send 'Authorization: Bearer <token>')", file=sys.stderr)
             return 2
+    if args.filings is not None and not args.filings.exists():
+        print(f"no filings index at {args.filings}", file=sys.stderr)
+        return 2
     import uvicorn
 
     from .search import Retriever
@@ -209,7 +212,7 @@ def cmd_serve(args, settings: Settings) -> int:
             registry = load_registry(settings, client)
             embedder = make_embedder(settings)
             retriever = Retriever(None, p.cache, p.ledger, registry, embedder=embedder, allowed=settings.allowed,
-                                  cache_salt=settings.version(), con=con)
+                                  cache_salt=settings.version(), con=con, filings=args.filings)
             poller = service.Poller(settings, make_sources(settings), RawStore(p.raw), VectorStore(p.root),
                                     embedder, client, registry)
             app = service.create_app(settings, con, registry, retriever, scheduler=poller, token=token,
@@ -386,6 +389,9 @@ def parser() -> argparse.ArgumentParser:
     sv = sub.add_parser("serve", parents=[common], help="run the HTTP service and the poller")
     sv.add_argument("--host", default="127.0.0.1", help="bind address (non-local needs PITRAG_TOKEN)")
     sv.add_argument("--port", type=int, default=DEFAULT_PORT)
+    sv.add_argument("--filings", type=Path, help="research filings index for retrieval's filing checks and "
+                                                   "/features' n_verified_5d / n_contradicted_5d (default none: "
+                                                   "not checked, and those features are null)")
     sv.set_defaults(func=cmd_serve)
 
     sub.add_parser("status", parents=[common], help="health of the live index (server not running)").set_defaults(
@@ -399,7 +405,7 @@ def parser() -> argparse.ArgumentParser:
     ft.add_argument("--sessions", type=Path, help="exchange calendar: a file with one YYYY-MM-DD per line "
                                                     "(default Monday-Friday business days)")
     ft.add_argument("--filings", type=Path, help="research filings index for n_verified_5d / n_contradicted_5d "
-                                                   "(default none: both 0)")
+                                                   "(default none: both NaN)")
     ft.add_argument("--out", help="output .parquet or .csv (default data_dir/features/<date>.parquet)")
     ft.add_argument("--url", default=f"http://127.0.0.1:{DEFAULT_PORT}",
                     help="the running server to ask when it holds the index")

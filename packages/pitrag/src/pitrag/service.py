@@ -418,7 +418,9 @@ def create_app(settings: Settings, con, registry: Registry, retriever: Retriever
 
     @app.get("/features")
     def get_features(date: str | None = None, tickers: str | None = None):
-        """Daily features (features.daily) for one session, every registry ticker unless `tickers` (A,B)."""
+        """Daily features (features.daily) for one session, every registry ticker unless `tickers` (A,B).
+        The filings index is the Retriever's (`pitrag serve --filings`); without one, "verification" is
+        "unavailable" and n_verified_5d / n_contradicted_5d are null."""
         try:
             day = parse_date(date)
         except ValueError as e:
@@ -441,6 +443,8 @@ def create_app(settings: Settings, con, registry: Registry, retriever: Retriever
             raise HTTPException(422, str(e)) from None
         return {"date": day.strftime("%Y-%m-%d"), "calendar": "provided" if sessions else "business-days",
                 "decision_time": settings.decision_time, "settings_version": settings.version(),
+                # without a filings index n_verified_5d / n_contradicted_5d are null: nothing was checked
+                "verification": "available" if retriever.filings else "unavailable",
                 "rows": feature_rows(df)}
 
     @app.get("/ledger/verify")

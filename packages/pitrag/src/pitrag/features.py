@@ -32,7 +32,8 @@ Columns:
   counted in n_5d that finance.filings.verify, against `filings_db` at the session's cutoff, finds in /
   missing from the latest release, the same extraction (finance.numbers.numbers with the ticker's name
   pattern, per chunk) and check retrieval runs; each distinct (metric, value, unit) counts once per document.
-  Without `filings_db` both are 0 (nothing is checked).
+  Without `filings_db` (None or a missing file) both are NaN: nothing could be checked, which is not the
+  same as nothing checking out. The service's /features says so ("verification": "unavailable").
 - share_flagged_5d: share of the documents counted in n_5d flagged hindsight, template or edited; NaN when
   there are none.
 - settings_version: as given, the same on every row.
@@ -214,8 +215,9 @@ def daily(con, registry: Registry, sessions: pd.DatetimeIndex, decision_time: st
         size = c.groupby("ticker").size()
         flagged = c.assign(f=c[list(FLAGS)].any(axis=1)).groupby("ticker").f.sum()
         out["n_5d"][r] = 0
-        out["n_verified_5d"][r] = 0
-        out["n_contradicted_5d"][r] = 0
+        if fdb is not None:  # without a filings index nothing can be checked: NaN, not 0
+            out["n_verified_5d"][r] = 0
+            out["n_contradicted_5d"][r] = 0
         for t, n in size.items():
             out["n_5d"][r, ix[t]] = n
             out["share_flagged_5d"][r, ix[t]] = flagged[t] / n

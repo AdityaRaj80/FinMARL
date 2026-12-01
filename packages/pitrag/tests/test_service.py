@@ -594,3 +594,36 @@ def test_serve_and_ingest_refuse_an_empty_allowlist(tmp_path, monkeypatch, capsy
     assert cli.main(["ingest", "--once", "--config", str(cfg)]) == 2
     assert "allowed" in capsys.readouterr().err
     assert not (tmp_path / "data" / "live.duckdb").exists()
+
+
+def test_features_verification_unavailable_without_filings(svc):
+    """I4: without a filings index nothing can be checked, so the counts are NaN (null), not 0."""
+    index.set_watermark(svc.con, "2026-11-12 00:00Z")
+    got = svc.client.get("/features", params={"date": "2026-11-06"}).json()  # five sessions after the story
+    assert got["verification"] == "unavailable"
+    aapl = got["rows"][0]
+    assert aapl["n_5d"] == 1 and aapl["n_verified_5d"] is None and aapl["n_contradicted_5d"] is None
+
+
+def test_serve_filings_feeds_retrieval_and_features(tmp_path, monkeypatch, capsys):
+    """I4: `serve --filings PATH` gives both the Retriever and /features the filings index."""
+    from pitrag_fixtures import filings_index
+    cfg = write_config(tmp_path)
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    fdb = filings_index(tmp_path, [("AAPL", "0001", "2026-10-01", "Apple EPS was $1.20.")])
+    seen = {}
+
+    def fake_run(app, host, port, **kw):
+        index.set_watermark(app.state.con, "2026-11-12 00:00Z")
+        seen["filings"] = app.state.retriever.filings
+        r = TestClient(app).get("/features", params={"date": "2026-11-06"})
+        seen["verification"] = r.json()["verification"]
+        seen["n_verified_5d"] = r.json()["rows"][0]["n_verified_5d"]
+
+    monkeypatch.setattr("uvicorn.run", fake_run)
+    assert cli.main(["serve", "--filings", str(fdb), "--config", str(cfg)]) == 0
+    assert seen == {"filings": fdb, "verification": "available", "n_verified_5d": 0}
+    assert cli.main(["serve", "--config", str(cfg)]) == 0
+    assert seen == {"filings": None, "verification": "unavailable", "n_verified_5d": None}
+    assert cli.main(["serve", "--filings", str(tmp_path / "missing.duckdb"), "--config", str(cfg)]) == 2
+    assert "missing.duckdb" in capsys.readouterr().err

@@ -129,9 +129,10 @@ def test_counts_windows_and_filters(tmp_path):
     msft = df[df.ticker == "MSFT"].iloc[1:]
     assert (msft.n_1d == 0).all() and msft.share_flagged_5d.isna().all() and msft.days_since_earnings_filing.isna().all()
     assert (df.settings_version == SV).all()
-    # without a filings db nothing is verified, but the live index's filings still flag events
+    # without a filings db nothing can be verified (NaN, not 0), but the live index's filings still flag events
     plain = features.daily(con, REGISTRY, SESSIONS, DT, None, SV, allowed=ALLOWED)
-    assert row(plain, "2022-01-10").n_verified_5d == 0 and row(plain, "2022-01-10").n_contradicted_5d == 0
+    assert row(plain, "2022-01-10").n_5d > 0
+    assert np.isnan(row(plain, "2022-01-10").n_verified_5d) and np.isnan(row(plain, "2022-01-10").n_contradicted_5d)
     assert row(plain, "2022-01-06").filing_today == 1
     # the allowlist decides: without ("sec", "sec") no filing events
     news_only = features.daily(con, REGISTRY, SESSIONS, DT, None, SV, allowed=[("alpaca", "benzinga")])
