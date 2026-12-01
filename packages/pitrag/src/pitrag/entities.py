@@ -1,6 +1,7 @@
 """The companies a retriever knows: tickers, sectors and the names that mark a sentence as theirs."""
 import hashlib
 import json
+import os
 import re
 import time
 from dataclasses import astuple, dataclass
@@ -108,11 +109,12 @@ class Registry:
         return self._by[n]
 
     def peers(self, ticker: str) -> list[str]:
-        sector = self.get(ticker).sector
-        return [t for t, e in self._by.items() if e.sector == sector and t != ticker]
+        me = self.get(ticker)
+        return [t for t, e in self._by.items() if e.sector == me.sector and t != me.ticker]
 
     def pattern(self, ticker: str) -> re.Pattern:
-        return name_pattern(ticker, self.get(ticker).aliases)
+        e = self.get(ticker)
+        return name_pattern(e.ticker, e.aliases)
 
     def digest(self) -> str:
         rows = sorted(astuple(e) for e in self._by.values())
@@ -128,7 +130,14 @@ def fetch_company_tickers(client, dest: Path, sleep=time.sleep) -> None:
     h = _headers()
     r = client.get(COMPANY_TICKERS_URL, headers=h)
     r.raise_for_status()
-    Path(dest).write_bytes(r.content)
+    json.loads(r.content)  # an HTML error page must not replace the file
+    dest = Path(dest)
+    tmp = dest.with_name(dest.name + ".tmp")
+    try:
+        tmp.write_bytes(r.content)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
     sleep(SEC_SPACING)
 
 

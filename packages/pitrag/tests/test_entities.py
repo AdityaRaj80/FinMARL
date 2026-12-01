@@ -61,20 +61,29 @@ def test_universe_dicts_and_unknown():
 
 
 def test_aegis_overrides_keep_sectors():
-    search = pytest.importorskip("aegis.retrieval.search")
-    from aegis.data import universe
-    sectors = universe()["universe"]
+    snap = json.loads((FIX / "aegis_universe_snapshot.json").read_text())
+    sectors, aliases = snap["universe"], snap["aliases"]
     tickers = [t for v in sectors.values() for t in v]
-    overrides = {t: {"sector": s, "aliases": search.ALIASES[t].split("|")}
-                 for s, ts in sectors.items() for t in ts}
+    overrides = {t: {"sector": s, "aliases": aliases[t].split("|")} for s, ts in sectors.items() for t in ts}
     reg = Registry.from_sec(tickers, TICKERS, SIC, overrides)
     got = {}
     for t in reg.tickers:
         got.setdefault(reg.get(t).sector, []).append(t)
     assert {k: sorted(v) for k, v in got.items()} == {k: sorted(v) for k, v in sectors.items()}
-    ref = Registry.from_mapping(sectors, search.ALIASES)
+    ref = Registry.from_mapping(sectors, aliases)
+    assert len(tickers) == 25
     for t in tickers:
         assert reg.pattern(t).pattern == ref.pattern(t).pattern
+
+
+def test_peers_and_pattern_resolve_former_and_case():
+    reg = Registry.from_sec(["META", "AAPL", "MSFT", "BRK-B"], TICKERS, SIC,
+                            {"META": {"former": ["FB"], "sector": "T", "aliases": ["meta"]},
+                             "AAPL": {"sector": "T"}, "MSFT": {"sector": "T"}})
+    assert "META" not in reg.peers("FB")
+    assert reg.peers("FB") == reg.peers("META")
+    assert reg.pattern("FB").pattern == reg.pattern("META").pattern
+    assert reg.pattern("brk.b").pattern == reg.pattern("BRK-B").pattern
 
 
 def _client(handler):
@@ -105,8 +114,9 @@ def test_fetch_sic_spaced_and_agent(monkeypatch):
 
     out = fetch_sic(_client(handler), {"AAPL": 320193, "XYZ": 5}, sleep=sleeps.append)
     assert out == {"AAPL": "3571", "XYZ": "3571"}
-    assert seen[0] == ("/submissions/CIK0000320193.json", "test-agent a@b.c")
-    assert len(sleeps) >= 1 and all(s >= 0.1 for s in sleeps)
+    assert seen[0][0] == "/submissions/CIK0000320193.json"
+    assert len(seen) == 2 and all(ua == "test-agent a@b.c" for _, ua in seen)
+    assert len(sleeps) == 2 and all(s >= 0.1 for s in sleeps)
 
 
 def test_fetchers_need_user_agent(monkeypatch, tmp_path):
@@ -116,3 +126,11 @@ def test_fetchers_need_user_agent(monkeypatch, tmp_path):
         fetch_company_tickers(c, tmp_path / "x.json")
     with pytest.raises(Disabled):
         fetch_sic(c, {"A": 1})
+
+
+def test_fetch_company_tickers_rejects_html(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEC_USER_AGENT", "test-agent a@b.c")
+    dest = tmp_path / "ct.json"
+    with pytest.raises(ValueError):
+        fetch_company_tickers(_client(lambda r: httpx.Response(200, content=b"<html>denied</html>")), dest)
+    assert not dest.exists() and list(tmp_path.iterdir()) == []

@@ -1,0 +1,78 @@
+{
+ "universe": {
+  "Communication Services": [
+   "META",
+   "NFLX",
+   "GOOGL"
+  ],
+  "Consumer Discretionary": [
+   "AMZN",
+   "BKNG"
+  ],
+  "Consumer Staples": [
+   "PG",
+   "WMT"
+  ],
+  "Energy": [
+   "XOM",
+   "CVX"
+  ],
+  "Financials": [
+   "BAC",
+   "JPM",
+   "C"
+  ],
+  "Health Care": [
+   "GILD",
+   "PFE"
+  ],
+  "Industrials": [
+   "GE",
+   "BA"
+  ],
+  "Information Technology": [
+   "AAPL",
+   "MSFT",
+   "INTC"
+  ],
+  "Materials": [
+   "DD",
+   "FCX"
+  ],
+  "Real Estate": [
+   "SPG",
+   "AMT"
+  ],
+  "Utilities": [
+   "DUK",
+   "EXC"
+  ]
+ },
+ "aliases": {
+  "META": "meta|facebook",
+  "NFLX": "netflix",
+  "GOOGL": "alphabet|google",
+  "AMZN": "amazon",
+  "BKNG": "booking holdings|priceline",
+  "PG": "procter",
+  "WMT": "walmart|wal-mart",
+  "XOM": "exxon",
+  "CVX": "chevron",
+  "BAC": "bank of america|bofa",
+  "JPM": "jpmorgan|jp morgan",
+  "C": "citigroup|citi",
+  "GILD": "gilead",
+  "PFE": "pfizer",
+  "GE": "general electric",
+  "BA": "boeing",
+  "AAPL": "apple",
+  "MSFT": "microsoft",
+  "INTC": "intel",
+  "DD": "dupont",
+  "FCX": "freeport",
+  "SPG": "simon property",
+  "AMT": "american tower",
+  "DUK": "duke energy",
+  "EXC": "exelon"
+ }
+}
