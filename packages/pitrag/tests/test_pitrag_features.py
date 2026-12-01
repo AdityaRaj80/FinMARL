@@ -45,7 +45,11 @@ def vectors(ch):
     return {h: STUB.encode(t) for h, t in zip(ch.text_hash, ch.text)}
 
 
-def live(tmp_path, rows, filing_rows=(), name="live.duckdb"):
+FINAL = pd.Timestamp("2023-01-03 00:00", tz="UTC")  # a watermark past every fixture session
+
+
+def live(tmp_path, rows, filing_rows=(), name="live.duckdb", mark=FINAL):
+    """A live index over `rows` (and filings); its watermark is then moved to `mark` (None: as built)."""
     docs, tickers = news_frames(rows)
     if filing_rows:
         fd, ft = filing_frame(filing_rows)
@@ -54,7 +58,10 @@ def live(tmp_path, rows, filing_rows=(), name="live.duckdb"):
     ch = corpus.chunks(docs)
     db = tmp_path / name
     index.build(docs, tickers, ch, db, kind="live", vectors=vectors(ch))
-    return db, index.connect(db)
+    con = index.connect(db)
+    if mark is not None:
+        index.set_watermark(con, mark)
+    return db, con
 
 
 def filings_db(tmp_path, rows):
@@ -135,33 +142,65 @@ def test_counts_windows_and_filters(tmp_path):
 
 
 def test_features_point_in_time(tmp_path):
-    """T9: appending documents after the watermark changes no row whose cutoff is at or before it."""
-    _, con = live(tmp_path, [r for r in ROWS if r["eligible_at_utc"] <= at("2022-01-07")], FILINGS)
+    """T9: appending documents after the watermark changes no row whose cutoff is at or before it, with every
+    column defined on the rows compared (21+ sessions of history, a filings db)."""
+    sessions = pd.bdate_range("2021-11-29", "2022-01-12")  # 2022-01-07 is index 29
+    pattern = [0, 1, 2, 1, 0, 3]
+    history = [article(f"h{i}_{j}", str(d.date()), f"Apple note {chr(97 + i % 26)}{chr(97 + j)} on {d:%b %d}",
+                       body="Apple said something." + LONG)
+               for i, d in enumerate(sessions[sessions < "2022-01-03"]) for j in range(pattern[i % 6])]
+    eps = article("e1", "2022-01-07", "Apple quarterly EPS in line", body="Apple posted EPS of $1.20 for the quarter." + LONG)
+    rows = history + [r for r in ROWS if r["eligible_at_utc"] <= at("2022-01-07")] + [eps]
+    _, con = live(tmp_path, rows, FILINGS, mark=None)
+    fdb = filings_db(tmp_path, FILINGS[:1])
     mark = index.watermark(con)
     assert mark == at("2022-01-07")
-    before = features.daily(con, REGISTRY, SESSIONS, DT, None, SV, allowed=ALLOWED)
+    old = sessions[features.cutoffs(sessions, DT) <= mark]
+    before = features.daily(con, REGISTRY, old, DT, fdb, SV, allowed=ALLOWED)
+    defined = before[(before.ticker == "AAPL") & (before.session >= "2021-12-28")]
+    for col in ("n_1d", "n_5d", "burst_z", "share_flagged_5d", "filing_today", "n_verified_5d"):
+        assert defined[col].notna().all(), col
+    assert row(before, "2022-01-07").n_verified_5d == 1 and row(before, "2022-01-06").filing_today == 1
 
     new = [article("n1", "2022-01-05", "Apple backfilled story on chips", body="Apple chips." + LONG),
            article("a1", "2022-01-06", "Apple opens flagship store in Tokyo revised", hindsight_title=True,
-                   body="Revised: Apple opened a store." + LONG)]
+                   body="Revised: Apple opened a store with revenue of $3 billion." + LONG),
+           article("e1", "2022-01-07", "Apple quarterly EPS in line", hindsight_title=True,
+                   body="Apple posted EPS of $9.99 for the quarter." + LONG)]
     docs, tickers = news_frames(new)
-    fd, ft = filing_frame([("AAPL", "0000320193-22-000099", "2022-01-05", "2.02", RELEASE)])
+    fd, ft = filing_frame([("AAPL", "0000320193-22-000099", "2022-01-05", "2.02",
+                            "Apple results. EPS of $9.99. Total revenue of $3 billion.")])
     docs = pd.concat([docs, fd], ignore_index=True)
-    docs["version"] = np.where(docs.doc_id == "a1", 2, 1)  # an edit of a1, two new documents
+    docs["version"] = np.where(docs.doc_id.isin(["a1", "e1"]), 2, 1)  # edits that set hindsight; two new docs
     tickers = pd.concat([tickers, ft], ignore_index=True)
     indexed_at = pd.Timestamp("2022-01-08 15:00", tz="UTC")
     ch = corpus.chunks(docs.assign(cluster_id=""))  # chunk text does not depend on the cluster
     index.append(con, docs, tickers, vectors(ch), indexed_at=indexed_at)
-    after = features.daily(con, REGISTRY, SESSIONS, DT, None, SV, allowed=ALLOWED)
+    index.set_watermark(con, at("2022-01-12"))
+    after = features.daily(con, REGISTRY, sessions, DT, fdb, SV, allowed=ALLOWED)
 
-    cut = features.cutoffs(SESSIONS, DT)
-    old = SESSIONS[cut <= mark]
-    pd.testing.assert_frame_equal(before[before.session.isin(old)].reset_index(drop=True),
+    pd.testing.assert_frame_equal(before.reset_index(drop=True),
                                   after[after.session.isin(old)].reset_index(drop=True))
-    jan10 = row(after, "2022-01-10")
-    assert jan10.n_1d == row(before, "2022-01-10").n_1d + 1  # the backfilled story arrives when indexed
-    assert jan10.filing_today == 1  # so does the late filing
+    jan10, was = row(after, "2022-01-10"), row(before, "2022-01-07")
+    assert jan10.n_1d == 1 and jan10.filing_today == 1  # the backfilled story and the late filing arrive
+    assert jan10.share_flagged_5d > was.share_flagged_5d  # the edits are seen from their own eff_at on
     con.close()
+
+
+def test_live_refuses_sessions_after_watermark(tmp_path):
+    _, con = live(tmp_path, ROWS, FILINGS, mark=None)  # watermark: a7, 2022-01-11 17:01 New York
+    with pytest.raises(features.NotFinal, match="not final: cutoff after watermark"):
+        features.daily(con, REGISTRY, SESSIONS, DT, None, SV, allowed=ALLOWED)
+    assert len(features.daily(con, REGISTRY, SESSIONS[:-1], DT, None, SV, allowed=ALLOWED)) == 14
+    con.close()
+    # a research index has no watermark rule
+    from pitrag_fixtures import build
+    db = build(tmp_path, ROWS[:2], name="research.duckdb")
+    rcon = index.connect(db, read_only=True)
+    df = features.daily(rcon, REGISTRY, pd.bdate_range("2022-01-03", "2030-01-02"), DT, None, SV, allowed=ALLOWED,
+                        start="2030-01-02")
+    assert len(df) == 2
+    rcon.close()
 
 
 def test_burst_z_matches_manual(tmp_path):

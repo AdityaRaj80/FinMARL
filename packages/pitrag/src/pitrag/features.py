@@ -38,6 +38,12 @@ Columns:
 - settings_version: as given, the same on every row.
 
 No sentiment column: gate N0 found FinBERT added nothing over counts (spec §5.6).
+
+Final rows only (T9): on a live index every session's cutoff must be at or before index.watermark(con), else
+NotFinal is raised. A row at such a cutoff never changes as the live index grows, since appends land past the
+watermark. That guarantee covers the live index only: `filings_db` is a separate research index, and
+rebuilding or extending it can change past rows' n_verified_5d / n_contradicted_5d, filing_today and
+days_since_earnings_filing. A research index has no watermark rule.
 """
 from __future__ import annotations
 
@@ -49,7 +55,7 @@ import pandas as pd
 from .entities import Registry
 from .finance import filings as _filings
 from .finance.numbers import METRICS, numbers
-from .index import check_schema, connect
+from .index import check_schema, connect, watermark
 from .search import allowlist
 
 SHORT, LONG = 1, 5
@@ -63,6 +69,10 @@ DTYPES = {
     "filing_today": "float64", "days_since_earnings_filing": "float64", "n_verified_5d": "float64",
     "n_contradicted_5d": "float64", "share_flagged_5d": "float64", "settings_version": "string",
 }
+
+
+class NotFinal(ValueError):
+    """A session's cutoff is after the live index's watermark: its row could still change."""
 
 
 def empty() -> pd.DataFrame:
@@ -94,12 +104,14 @@ def cutoffs(sessions, decision_time: str) -> pd.DatetimeIndex:
 
 
 def _versions(con, where: str, params: dict, live: bool) -> pd.DataFrame:
-    """One row per (doc_id, version) with eff_at = max over its chunks (a version is available once all of
-    them are; in a live index only embedded chunks count), for documents matching `where`."""
-    emb = "and text_hash in (select text_hash from vectors)" if live else ""
+    """One row per (doc_id, version) available by `hi`, for documents matching `where`, with eff_at = max over
+    all its chunks: a version is available once every chunk is (as finance.filings.verify reads filings), and
+    in a live index once every chunk is also embedded, as retrieval requires."""
+    emb = "and count(*) = count(e.text_hash)" if live else ""
+    join = "left join (select distinct text_hash from vectors) e using (text_hash)" if live else ""
     df = con.execute(f"""
-        with v as (select doc_id, version, max(eff_at) as eff_at from chunks
-                   where eff_at <= $hi {emb} and doc_id in ({where}) group by doc_id, version)
+        with v as (select doc_id, version, max(eff_at) as eff_at from chunks {join}
+                   where doc_id in ({where}) group by doc_id, version having max(eff_at) <= $hi {emb})
         select v.doc_id, v.version, v.eff_at, d.source, d.provider, d.headline,
                coalesce(d.hindsight, false) as hindsight, coalesce(d.template, false) as template,
                coalesce(d.edited, false) as edited
@@ -152,6 +164,10 @@ def daily(con, registry: Registry, sessions: pd.DatetimeIndex, decision_time: st
     if len(emit) == 0 or not names:
         return empty()
     live = check_schema(con)["index_kind"] == "live"
+    mark = watermark(con) if live else None
+    if live and (mark is None or cuts[-1] > mark):
+        raise NotFinal(f"not final: cutoff after watermark ({cuts[-1].isoformat()} > "
+                       f"{mark.isoformat() if mark is not None else 'none'}); rows could still change")
     first = max(0, int(emit[0]) - HISTORY)  # nothing arriving at or before cuts[first] is ever counted
     lo, hi = cuts[first], cuts[-1]
     nt, ix = len(names), {t: j for j, t in enumerate(names)}
@@ -204,7 +220,7 @@ def daily(con, registry: Registry, sessions: pd.DatetimeIndex, decision_time: st
             out["n_5d"][r, ix[t]] = n
             out["share_flagged_5d"][r, ix[t]] = flagged[t] / n
     if fdb is not None and windows:
-        _verify(con, registry, windows, emit, cuts, fdb, live, out, ix)
+        _verify(con, registry, windows, emit, cuts, fdb, out, ix)
 
     # -- earnings releases: the index's (allowed) filings and the filings db's --
     events = _releases(con, hi, live, any_provider, pairs, names)
@@ -247,17 +263,19 @@ def _known(events: pd.DataFrame, cut) -> pd.DataFrame:
     return latest[latest.allowed & latest.release]
 
 
-def _verify(con, registry, windows, emit, cuts, fdb, live, out, ix) -> None:
+def _verify(con, registry, windows, emit, cuts, fdb, out, ix) -> None:
     """n_verified_5d / n_contradicted_5d with finance.filings.verify at each session's cutoff."""
     keys = pd.concat([w[["doc_id", "version"]] for w in windows.values()]).drop_duplicates()
     if keys.empty:
         return
-    emb = "and c.text_hash in (select text_hash from vectors)" if live else ""
+    # _versions only keeps versions whose every chunk is available (and embedded) by the cutoff; the bound
+    # on the text query repeats that rule
     con.register("feat_keys", keys.astype({"doc_id": object, "version": "int64"}))
     try:
-        ch = con.execute(f"""select c.doc_id, c.version, c.chunk_id, c.text from chunks c
-                             semi join feat_keys k on k.doc_id = c.doc_id and k.version = c.version
-                             where true {emb} order by c.doc_id, c.version, c.chunk_id""").df()
+        ch = con.execute("""select c.doc_id, c.version, c.chunk_id, c.text from chunks c
+                            semi join feat_keys k on k.doc_id = c.doc_id and k.version = c.version
+                            where c.eff_at <= ? order by c.doc_id, c.version, c.chunk_id""",
+                         [cuts[emit[max(windows)]]]).df()
     finally:
         con.unregister("feat_keys")
     texts = {k: g.text.tolist() for k, g in ch.groupby(["doc_id", "version"], sort=False)}

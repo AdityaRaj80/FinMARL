@@ -402,9 +402,12 @@ def create_app(settings: Settings, con, registry: Registry, retriever: Retriever
             days = session_history(sessions or business_days, day)
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        with app.state.lock:
-            df = _features.daily(con, registry, days, settings.decision_time, retriever.filings, settings.version(),
-                                 allowed=settings.allowed, start=day, tickers=names)
+        try:
+            with app.state.lock:
+                df = _features.daily(con, registry, days, settings.decision_time, retriever.filings,
+                                     settings.version(), allowed=settings.allowed, start=day, tickers=names)
+        except _features.NotFinal as e:  # the session's cutoff is after the watermark: its row could change
+            raise HTTPException(422, str(e)) from None
         return {"date": day.strftime("%Y-%m-%d"), "calendar": "provided" if sessions else "business-days",
                 "decision_time": settings.decision_time, "settings_version": settings.version(),
                 "rows": feature_rows(df)}

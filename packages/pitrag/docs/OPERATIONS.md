@@ -116,6 +116,12 @@ CRON_TZ=America/New_York
   Monday-Friday business days and says so in its answer (`"calendar": "business-days"`).
 - **Verification counts** need a research filings index (`--filings`); without one `n_verified_5d` and
   `n_contradicted_5d` are 0.
+- **Final rows only.** A session whose 17:00 cutoff is after the live index's watermark is refused (the CLI
+  exits 1, `/features` answers 422 "not final: cutoff after watermark"): its row could still change. Rows at
+  or before the watermark never change as the live index grows. That holds for the live index only: rebuilding
+  or extending the filings index (`--filings`) can change past rows' verification counts, `filing_today` and
+  `days_since_earnings_filing`.
+- **While the server runs**, `--filings` and `--sessions` are ignored (with a warning): the server uses its own.
 
 ## Checking health
 

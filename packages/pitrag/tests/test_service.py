@@ -294,6 +294,9 @@ def test_cli_usage_errors(tmp_path, capsys):
 # -- /features and `pitrag features` (Task 15) --
 
 def test_features_endpoint(svc):
+    r = svc.client.get("/features", params={"date": "2026-11-02"})  # 17:00 New York is after the watermark
+    assert r.status_code == 422 and "not final: cutoff after watermark" in r.json()["detail"]
+    index.set_watermark(svc.con, "2026-11-05 00:00Z")
     r = svc.client.get("/features", params={"date": "2026-11-02"})
     assert r.status_code == 200, r.text
     got = r.json()
@@ -316,6 +319,7 @@ def test_features_endpoint_with_calendar(svc):
     app = service.create_app(svc.settings, svc.con, REGISTRY, svc.retriever, clock=lambda: svc.now,
                              sessions=lambda start, end: days[(days >= start) & (days <= end)])
     c = TestClient(app)
+    index.set_watermark(svc.con, "2026-11-05 00:00Z")
     got = c.get("/features", params={"date": "2026-11-04"}).json()
     assert got["calendar"] == "provided" and got["rows"][0]["n_1d"] == 0  # the story was in 11-02's session
     assert c.get("/features", params={"date": "2026-11-03"}).status_code == 422  # not a session
@@ -323,6 +327,7 @@ def test_features_endpoint_with_calendar(svc):
 
 def test_cli_features(tmp_path, monkeypatch, capsys):
     s = Svc(tmp_path)
+    index.set_watermark(s.con, "2026-11-04 00:00Z")  # final through 2026-11-03
     s.con.close()
     cfg = tmp_path / "pitrag.yaml"
     cfg.write_text(f"data_dir: {tmp_path.as_posix()}\nuniverse: [AAPL, MSFT]\n"
@@ -337,6 +342,10 @@ def test_cli_features(tmp_path, monkeypatch, capsys):
     df = pd.read_parquet(tmp_path / "features" / "2026-11-03.parquet")
     assert df.session.dt.strftime("%Y-%m-%d").tolist() == ["2026-11-02"] * 2 + ["2026-11-03"] * 2
     assert cli.main(["features", "--date", "Nov 2", "--config", str(cfg)]) == 2
+    capsys.readouterr()
+    assert cli.main(["features", "--date", "2026-11-04", "--config", str(cfg)]) == 1  # after the watermark
+    err = capsys.readouterr().err.strip()
+    assert len(err.splitlines()) == 1 and "not final: cutoff after watermark" in err
     # while a server holds the index, the rows come from its /features
     asked = []
 
@@ -349,3 +358,18 @@ def test_cli_features(tmp_path, monkeypatch, capsys):
         assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--config", str(cfg)]) == 0
     assert asked == [("http://127.0.0.1:8765", "2026-11-02")]
     assert pd.read_csv(out).n_1d.tolist() == [7.0]
+    capsys.readouterr()
+    # options the server cannot take are reported as ignored; a server error is one line and exit 1
+    with service.lock_data_dir(tmp_path):
+        assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--filings", "f.duckdb",
+                         "--config", str(cfg)]) == 0
+    assert "--filings" in capsys.readouterr().err
+
+    def refused(url, day, tickers, token):
+        raise RuntimeError(f"server answered 422 for /features?date={day}")
+
+    monkeypatch.setattr(cli, "server_features", refused)
+    with service.lock_data_dir(tmp_path):
+        assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--config", str(cfg)]) == 1
+    err = capsys.readouterr().err.strip()
+    assert len(err.splitlines()) == 1 and "422" in err

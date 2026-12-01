@@ -228,7 +228,12 @@ def server_features(url: str, day: str, tickers: str | None, token: str | None) 
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     r = httpx.get(f"{url.rstrip('/')}/features", params=params, headers=headers, timeout=300)
     if r.status_code != 200:
-        raise RuntimeError(f"server answered {r.status_code} for /features?date={day}")
+        try:
+            detail = r.json().get("detail", "")
+        except ValueError:
+            detail = ""
+        raise RuntimeError(f"server answered {r.status_code} for /features?date={day}"
+                           + (f": {detail}" if detail else ""))
     return r.json()["rows"]
 
 
@@ -279,14 +284,26 @@ def cmd_features(args, settings: Settings) -> int:
             try:
                 df = features.daily(con, registry, days, settings.decision_time, args.filings, settings.version(),
                                     allowed=settings.allowed, start=start, tickers=tickers)
+            except features.NotFinal as e:
+                print(str(e), file=sys.stderr)
+                return 1
             finally:
                 con.close()
     except RuntimeError as e:  # a server holds the index: ask it, one session at a time
         if "index locked" not in str(e):
             raise
+        import httpx
+
+        ignored = [o for o, v in (("--filings", args.filings), ("--sessions", args.sessions)) if v]
+        if ignored:
+            print(f"the server holds the index: {', '.join(ignored)} ignored (it uses its own)", file=sys.stderr)
         token = os.environ.get("PITRAG_TOKEN")
-        rows = [r for d in days[days >= start] for r in
-                server_features(args.url, f"{d:%Y-%m-%d}", args.tickers, token)]
+        try:
+            rows = [r for d in days[days >= start] for r in
+                    server_features(args.url, f"{d:%Y-%m-%d}", args.tickers, token)]
+        except (RuntimeError, httpx.HTTPError) as e:
+            print(service.scrub(f"features from {args.url} failed: {type(e).__name__}: {e}"), file=sys.stderr)
+            return 1
         df = features.empty()
         if rows:
             df = pd.DataFrame(rows).reindex(columns=list(features.DTYPES))
