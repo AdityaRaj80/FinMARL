@@ -1,0 +1,291 @@
+"""The local HTTP service, its health report, the data-dir lock and the CLI (Task 14)."""
+import json
+import os
+from dataclasses import replace
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from pitrag import cli, index, pipeline, service
+from pitrag.config import Settings, SourceSettings
+from pitrag.entities import Registry
+from pitrag.records import Record
+from pitrag.search import Retriever
+from pitrag.sources.base import SourceError
+from pitrag.store import RawStore, VectorStore
+from pitrag_fixtures import StubEmbedder
+
+REGISTRY = Registry.from_mapping({"Tech": ["AAPL", "MSFT"]}, {"AAPL": "apple", "MSFT": "microsoft"})
+ALLOWED = (("alpaca", "*"), ("sec", "sec"))
+T0 = pd.Timestamp("2026-11-02 15:00", tz="UTC")
+
+
+def settings(tmp_path):
+    return Settings(data_dir=tmp_path, universe=({"ticker": "AAPL"}, {"ticker": "MSFT"}),
+                    sources=(SourceSettings("alpaca", True, "test", poll_minutes=10),
+                             SourceSettings("sec", True, "test", poll_minutes=10),
+                             SourceSettings("rss_wire", False, "test", poll_minutes=10)),
+                    allowed=ALLOWED, stale_after_polls=3)
+
+
+def rec(rid, published, headline, body=""):
+    return Record(id=rid, version=0, source="alpaca", provider="benzinga", tickers=("AAPL",), headline=headline,
+                  body=body, url=f"https://example.com/{rid}", publisher="Benzinga",
+                  published_utc=pd.Timestamp(published), updated_utc=None, fetched_at_utc=T0, kind="news")
+
+
+class FakeSource:
+    def __init__(self, name, script, warnings=()):
+        self.name, self.script, self.calls = name, list(script), []
+        self._warn = list(warnings)
+        self.warnings = []
+
+    def fetch(self, client, registry, since, now):
+        self.calls.append((since, now))
+        self.warnings = list(self._warn)
+        out = self.script.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return [replace(r, fetched_at_utc=now) for r in out]
+
+
+class Svc:
+    """A live index with one Apple story polled at T0 (watermark T0) and an app over it."""
+
+    def __init__(self, tmp_path, now=T0 + pd.Timedelta(minutes=5)):
+        self.settings = settings(tmp_path)
+        self.paths = service.paths(tmp_path)
+        pipeline.create_live(self.paths.live)
+        self.con = index.connect(self.paths.live)
+        self.store, self.vstore = RawStore(self.paths.raw), VectorStore(tmp_path)
+        story = rec("alp:1", T0 - pd.Timedelta(hours=1), "Apple raises outlook on iPhone demand",
+                    body="Apple raised its outlook. EPS was $1.20 on revenue of $90 billion.")
+        out = pipeline.poll(self.settings, [FakeSource("alpaca", [[story]]), FakeSource("sec", [[]])],
+                            self.store, self.vstore, self.con, REGISTRY, StubEmbedder(), None, T0)
+        assert out == {"alpaca": {"new": 1}, "sec": {"new": 0}}
+        self.retriever = Retriever(None, self.paths.cache, self.paths.ledger, REGISTRY, embedder=StubEmbedder(),
+                                   allowed=ALLOWED, cache_salt=self.settings.version(), con=self.con)
+        self.now = now
+        self.app = service.create_app(self.settings, self.con, REGISTRY, self.retriever, clock=lambda: self.now)
+        self.client = TestClient(self.app)
+
+    def retrieve(self, **kw):
+        body = {"ticker": "AAPL", "cutoff": T0.isoformat(), "view": "company", "query": "Apple outlook iPhone", "k": 5}
+        return self.client.post("/retrieve", json={**body, **kw})
+
+
+@pytest.fixture
+def svc(tmp_path):
+    s = Svc(tmp_path)
+    yield s
+    s.con.close()
+
+
+def test_retrieve_roundtrip_and_complete_flag(svc):
+    r = svc.retrieve()
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["complete"] is True and [i["doc_id"] for i in got["items"]] == ["alp:1"]
+    later = svc.retrieve(cutoff=(T0 + pd.Timedelta(hours=1)).isoformat()).json()
+    assert later["complete"] is False and [i["doc_id"] for i in later["items"]] == ["alp:1"]
+    assert svc.retrieve(cutoff="2026-11-02T15:00:00Z").json()["complete"] is True  # Z is an explicit offset
+    recs = [json.loads(x) for x in svc.paths.ledger.read_text(encoding="utf-8").splitlines()]
+    assert [x["agent"] for x in recs] == ["http"] * 3
+    # citations are checked against the items a retrieve returned
+    claims = [{"text": "Apple EPS was 1.20", "cites": [got["items"][0]["chunk_id"]]},
+              {"text": "Apple EPS was 9.99", "cites": [got["items"][0]["chunk_id"]]}]
+    v = svc.client.post("/citations/validate", json={"claims": claims, "items": got["items"]})
+    assert v.status_code == 200 and [c["valid"] for c in v.json()] == [True, False]
+
+
+@pytest.mark.parametrize("cutoff", ["2026-11-02T15:00:00", "2026-11-02", "2026-11-02 15:00", "not a date", ""])
+def test_naive_cutoff_rejected(svc, cutoff):
+    r = svc.retrieve(cutoff=cutoff)
+    assert r.status_code == 422, r.text
+    assert not svc.paths.ledger.exists() or svc.paths.ledger.read_text() == ""  # refused before any search
+
+
+def test_bad_view_and_k_rejected(svc):
+    assert svc.retrieve(view="everything").status_code == 422
+    assert svc.retrieve(k=0).status_code == 422
+    assert svc.client.post("/retrieve", json={"ticker": "AAPL"}).status_code == 422
+
+
+def test_unknown_ticker_404(svc):
+    r = svc.retrieve(ticker="ZZZZ")
+    assert r.status_code == 404 and "ZZZZ" in r.json()["detail"]
+
+
+def test_health_reports_degraded_source(svc):
+    h = svc.client.get("/health").json()  # five minutes after both sources succeeded
+    assert h["status"] == "ok" and h["watermark"] == T0.isoformat()
+    assert h["sources"]["alpaca"]["status"] == "ok" and h["sources"]["alpaca"]["lag_minutes"] == 5.0
+    assert h["sources"]["rss_wire"]["status"] == "off"
+    assert h["counts"]["docs"] == 1 and h["counts"]["chunks"] >= 1
+
+    # forty minutes on: alpaca fails (with a skip warning), sec succeeds
+    svc.now = T0 + pd.Timedelta(minutes=40)
+    alpaca = FakeSource("alpaca", [SourceError("alpaca", 503, "request to https://data.example/v1/news failed")],
+                        warnings=["AAPL page 2: 503"])
+    sec = FakeSource("sec", [[]], warnings=["MSFT submissions: 404"])
+    poller = service.Poller(svc.settings, [alpaca, sec], svc.store, svc.vstore, StubEmbedder(), client=None,
+                            registry=REGISTRY, clock=lambda: svc.now)
+    out = service.run_poll(svc.app, poller)
+    assert set(out) == {"alpaca", "sec"} and "error" in out["alpaca"]
+    h = svc.client.get("/health").json()
+    a, s, w = h["sources"]["alpaca"], h["sources"]["sec"], h["sources"]["rss_wire"]
+    assert h["status"] == "degraded"
+    assert a["status"] == "degraded" and "503" in a["last_error"] and a["lag_minutes"] == 40.0
+    assert a["last_success"] == T0.isoformat() and a["warnings"] == ["AAPL page 2: 503"]
+    assert s["status"] == "ok" and s["lag_minutes"] == 0.0 and s["last_error"] is None
+    assert s["warnings"] == ["MSFT submissions: 404"]
+    assert w["status"] == "off" and w["last_success"] is None
+
+    # stale without an error: alpaca's lag passes 3 polls x 10 minutes
+    svc.app.state.last_poll = {"sec": {"new": 0}}
+    a = svc.client.get("/health").json()["sources"]["alpaca"]
+    assert a["status"] == "degraded" and a["last_error"] is None
+    svc.now = T0 + pd.Timedelta(minutes=25)
+    assert svc.client.get("/health").json()["sources"]["alpaca"]["status"] == "ok"
+
+
+def test_health_never_shows_secrets_or_queries(svc, monkeypatch):
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "sk-very-secret-value")
+    svc.app.state.last_poll = {
+        "alpaca": {"error": "alpaca: error: ConnectError requesting https://x.example/news?key=sk-very-secret-value"},
+        "sec": {"off": "SEC_USER_AGENT not set"}}
+    text = svc.client.get("/health").text
+    assert "sk-very-secret-value" not in text and "?key" not in text
+    h = json.loads(text)
+    assert h["sources"]["sec"]["status"] == "off" and h["sources"]["alpaca"]["status"] == "degraded"
+
+
+def test_scheduler_polls_in_background(tmp_path):
+    s = Svc(tmp_path)
+    try:
+        alpaca = FakeSource("alpaca", [[rec("alp:2", T0, "Apple cuts prices")]] + [[]] * 5)
+        sec = FakeSource("sec", [[]] * 6)
+        poller = service.Poller(s.settings, [alpaca, sec], s.store, s.vstore, StubEmbedder(), client=None,
+                                registry=REGISTRY, clock=lambda: T0 + pd.Timedelta(minutes=10))
+        app = service.create_app(s.settings, s.con, REGISTRY, s.retriever, scheduler=poller, clock=lambda: s.now)
+        with TestClient(app) as c:
+            assert app.state.polled.wait(10)
+            assert c.get("/health").json()["counts"]["docs"] == 2
+        assert not app.state.thread.is_alive()
+        assert alpaca.calls and alpaca.calls[0][1] == T0 + pd.Timedelta(minutes=10)
+    finally:
+        s.con.close()
+
+
+def write_config(tmp_path, enabled=False):
+    cfg = tmp_path / "pitrag.yaml"
+    cfg.write_text(f"data_dir: {(tmp_path / 'data').as_posix()}\nuniverse: [AAPL, MSFT]\n"
+                   f"sources:\n  alpaca: {{enabled: {str(enabled).lower()}, licence: test}}\n"
+                   "allowed:\n  - [alpaca, benzinga]\n", encoding="utf-8")
+    return cfg
+
+
+def test_remote_bind_requires_token(tmp_path, monkeypatch, capsys):
+    cfg = write_config(tmp_path)
+    monkeypatch.delenv("PITRAG_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    ran = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: ran.append(kw))
+    assert cli.main(["serve", "--host", "0.0.0.0", "--config", str(cfg)]) != 0
+    assert "PITRAG_TOKEN" in capsys.readouterr().err and ran == []
+
+    token = "tok-3f9a1c7e"
+    monkeypatch.setenv("PITRAG_TOKEN", token)
+    seen = {}
+
+    def fake_run(app, host, port, **kw):
+        seen["bind"] = (host, port)
+        c = TestClient(app)
+        seen["none"] = c.get("/health").status_code
+        seen["wrong"] = c.get("/health", headers={"Authorization": "Bearer nope"}).status_code
+        seen["basic"] = c.post("/retrieve", json={}, headers={"Authorization": f"Basic {token}"}).status_code
+        seen["right"] = c.get("/health", headers={"Authorization": f"Bearer {token}"}).status_code
+        seen["verify"] = c.get("/ledger/verify", headers={"Authorization": f"Bearer {token}"}).status_code
+
+    monkeypatch.setattr("uvicorn.run", fake_run)
+    assert cli.main(["serve", "--host", "0.0.0.0", "--port", "8799", "--config", str(cfg)]) == 0
+    assert seen == {"bind": ("0.0.0.0", 8799), "none": 401, "wrong": 401, "basic": 401, "right": 200,
+                    "verify": 200}
+    out = capsys.readouterr()
+    assert token not in out.out + out.err
+
+    # the default local bind needs no token
+    monkeypatch.delenv("PITRAG_TOKEN")
+    local = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, host, port, **kw: local.update(
+        bind=(host, port), code=TestClient(app).get("/health").status_code))
+    assert cli.main(["serve", "--config", str(cfg)]) == 0
+    assert local == {"bind": ("127.0.0.1", 8765), "code": 200}
+
+
+def test_second_server_refused(tmp_path, monkeypatch, capsys):
+    with service.lock_data_dir(tmp_path):
+        assert (tmp_path / "serve.lock").read_text().strip() == str(os.getpid())
+        with pytest.raises(RuntimeError, match=f"index locked by PID {os.getpid()}"):
+            with service.lock_data_dir(tmp_path):
+                pass
+        # the CLI refuses a second server too, before binding
+        cfg = write_config(tmp_path)
+        data = tmp_path / "data"
+        data.mkdir()
+        monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+        ran = []
+        monkeypatch.setattr("uvicorn.run", lambda app, **kw: ran.append(kw))
+        with service.lock_data_dir(data):
+            assert cli.main(["serve", "--config", str(cfg)]) != 0
+        assert ran == [] and f"index locked by PID {os.getpid()}" in capsys.readouterr().err
+    # released: a lock file left behind whose lock is not held does not block
+    (tmp_path / "serve.lock").write_text("999999")
+    with service.lock_data_dir(tmp_path):
+        assert (tmp_path / "serve.lock").read_text().strip() == str(os.getpid())
+
+
+def test_ledger_verify_endpoint(svc, tmp_path, capsys):
+    assert svc.client.get("/ledger/verify").json() == {"ok": True, "records": 0}
+    svc.retrieve()
+    svc.retrieve(query="Apple EPS")
+    assert svc.client.get("/ledger/verify").json() == {"ok": True, "records": 2}
+    cfg = tmp_path / "pitrag.yaml"
+    cfg.write_text(f"data_dir: {tmp_path.as_posix()}\n", encoding="utf-8")
+    assert cli.main(["verify", "--config", str(cfg)]) == 0
+    lines = svc.paths.ledger.read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    first["query"] = "edited afterwards"
+    svc.paths.ledger.write_text("\n".join([json.dumps(first, sort_keys=True), lines[1]]) + "\n", encoding="utf-8")
+    assert svc.client.get("/ledger/verify").json() == {"ok": False, "records": 2}
+    assert cli.main(["verify", "--config", str(cfg)]) == 1
+    assert "FAILED" in capsys.readouterr().out
+
+
+def test_cli_ingest_once_and_status(tmp_path, monkeypatch, capsys):
+    cfg = write_config(tmp_path, enabled=True)
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    monkeypatch.setattr(cli, "make_embedder", lambda settings: StubEmbedder())
+    monkeypatch.setattr(cli, "make_sources", lambda settings: [
+        FakeSource("alpaca", [[rec("alp:9", "2026-11-30 12:00Z", "Apple opens a store")]])])
+    assert cli.main(["ingest", "--once", "--config", str(cfg)]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1]) == {"alpaca": {"new": 1}}
+    assert cli.main(["status", "--config", str(cfg)]) == 0
+    h = json.loads(capsys.readouterr().out)
+    assert h["counts"]["docs"] == 1 and h["sources"]["alpaca"]["last_success"] is not None
+    # a failed source makes ingest exit non-zero
+    monkeypatch.setattr(cli, "make_sources", lambda settings: [
+        FakeSource("alpaca", [SourceError("alpaca", 500, "request to https://x.example/news failed")])])
+    assert cli.main(["ingest", "--once", "--config", str(cfg)]) == 1
+
+
+def test_cli_usage_errors(tmp_path, capsys):
+    cfg = write_config(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["ingest", "--config", str(cfg)])  # neither --once nor --every
+    assert e.value.code == 2
+    with pytest.raises(SystemExit) as e:
+        cli.main(["features", "--config", str(cfg)])  # Task 15
+    assert e.value.code == 2
+    assert cli.main(["backfill", "--config", str(cfg)]) == 2  # --source and --from, or --rebuild
