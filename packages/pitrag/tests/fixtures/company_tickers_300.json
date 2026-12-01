@@ -1,0 +1,1502 @@
+{
+"0": {
+"cik_str": 1326801,
+"ticker": "META",
+"title": "Meta Platforms, Inc."
+},
+"1": {
+"cik_str": 1065280,
+"ticker": "NFLX",
+"title": "NETFLIX INC"
+},
+"2": {
+"cik_str": 1652044,
+"ticker": "GOOGL",
+"title": "Alphabet Inc."
+},
+"3": {
+"cik_str": 1018724,
+"ticker": "AMZN",
+"title": "AMAZON COM INC"
+},
+"4": {
+"cik_str": 1075531,
+"ticker": "BKNG",
+"title": "Booking Holdings Inc."
+},
+"5": {
+"cik_str": 80424,
+"ticker": "PG",
+"title": "PROCTER & GAMBLE Co"
+},
+"6": {
+"cik_str": 104169,
+"ticker": "WMT",
+"title": "Walmart Inc."
+},
+"7": {
+"cik_str": 2115436,
+"ticker": "XOM",
+"title": "ExxonMobil Holdings Corp"
+},
+"8": {
+"cik_str": 93410,
+"ticker": "CVX",
+"title": "CHEVRON CORP"
+},
+"9": {
+"cik_str": 70858,
+"ticker": "BAC",
+"title": "BANK OF AMERICA CORP /DE/"
+},
+"10": {
+"cik_str": 19617,
+"ticker": "JPM",
+"title": "JPMORGAN CHASE & CO"
+},
+"11": {
+"cik_str": 831001,
+"ticker": "C",
+"title": "CITIGROUP INC"
+},
+"12": {
+"cik_str": 882095,
+"ticker": "GILD",
+"title": "GILEAD SCIENCES, INC."
+},
+"13": {
+"cik_str": 78003,
+"ticker": "PFE",
+"title": "PFIZER INC"
+},
+"14": {
+"cik_str": 40545,
+"ticker": "GE",
+"title": "GENERAL ELECTRIC CO"
+},
+"15": {
+"cik_str": 12927,
+"ticker": "BA",
+"title": "BOEING CO"
+},
+"16": {
+"cik_str": 320193,
+"ticker": "AAPL",
+"title": "Apple Inc."
+},
+"17": {
+"cik_str": 789019,
+"ticker": "MSFT",
+"title": "MICROSOFT CORP"
+},
+"18": {
+"cik_str": 50863,
+"ticker": "INTC",
+"title": "INTEL CORP"
+},
+"19": {
+"cik_str": 1666700,
+"ticker": "DD",
+"title": "DuPont de Nemours, Inc."
+},
+"20": {
+"cik_str": 831259,
+"ticker": "FCX",
+"title": "FREEPORT-MCMORAN INC"
+},
+"21": {
+"cik_str": 1063761,
+"ticker": "SPG",
+"title": "SIMON PROPERTY GROUP INC."
+},
+"22": {
+"cik_str": 1053507,
+"ticker": "AMT",
+"title": "AMERICAN TOWER CORP /MA/"
+},
+"23": {
+"cik_str": 1326160,
+"ticker": "DUK",
+"title": "Duke Energy CORP"
+},
+"24": {
+"cik_str": 1109357,
+"ticker": "EXC",
+"title": "EXELON CORP"
+},
+"25": {
+"cik_str": 1067983,
+"ticker": "BRK-B",
+"title": "BERKSHIRE HATHAWAY INC"
+},
+"26": {
+"cik_str": 891478,
+"ticker": "SAN",
+"title": "Banco Santander, S.A."
+},
+"27": {
+"cik_str": 1561550,
+"ticker": "DDOG",
+"title": "Datadog, Inc."
+},
+"28": {
+"cik_str": 713676,
+"ticker": "PNC",
+"title": "PNC FINANCIAL SERVICES GROUP, INC."
+},
+"29": {
+"cik_str": 1129137,
+"ticker": "AMX",
+"title": "AMERICA MOVIL SAB DE CV/"
+},
+"30": {
+"cik_str": 1335258,
+"ticker": "LYV",
+"title": "Live Nation Entertainment, Inc."
+},
+"31": {
+"cik_str": 1447669,
+"ticker": "TWLO",
+"title": "TWILIO INC"
+},
+"32": {
+"cik_str": 932787,
+"ticker": "STM",
+"title": "STMicroelectronics N.V."
+},
+"33": {
+"cik_str": 7084,
+"ticker": "ADM",
+"title": "Archer-Daniels-Midland Co"
+},
+"34": {
+"cik_str": 1618756,
+"ticker": "QSR",
+"title": "Restaurant Brands International Inc."
+},
+"35": {
+"cik_str": 1009001,
+"ticker": "CCJ",
+"title": "CAMECO CORP"
+},
+"36": {
+"cik_str": 798354,
+"ticker": "FISV",
+"title": "FISERV INC"
+},
+"37": {
+"cik_str": 313927,
+"ticker": "CHD",
+"title": "CHURCH & DWIGHT CO INC /DE/"
+},
+"38": {
+"cik_str": 1748790,
+"ticker": "AMCR",
+"title": "Amcor plc"
+},
+"39": {
+"cik_str": 1161125,
+"ticker": "BCH",
+"title": "BANK OF CHILE"
+},
+"40": {
+"cik_str": 832101,
+"ticker": "IEX",
+"title": "IDEX CORP /DE/"
+},
+"41": {
+"cik_str": 2077146,
+"ticker": "OBICY",
+"title": "OBIC Co., Ltd./ADR"
+},
+"42": {
+"cik_str": 769218,
+"ticker": "AEG",
+"title": "AEGON LTD."
+},
+"43": {
+"cik_str": 1015650,
+"ticker": "SKM",
+"title": "SK TELECOM CO LTD"
+},
+"44": {
+"cik_str": 48465,
+"ticker": "HRL",
+"title": "HORMEL FOODS CORP /DE/"
+},
+"45": {
+"cik_str": 67887,
+"ticker": "MOG-A",
+"title": "MOOG INC."
+},
+"46": {
+"cik_str": 1021635,
+"ticker": "OGE",
+"title": "OGE ENERGY CORP."
+},
+"47": {
+"cik_str": 720672,
+"ticker": "SF",
+"title": "STIFEL FINANCIAL CORP"
+},
+"48": {
+"cik_str": 82811,
+"ticker": "RRX",
+"title": "REGAL REXNORD CORP"
+},
+"49": {
+"cik_str": 1000228,
+"ticker": "HSIC",
+"title": "HENRY SCHEIN INC"
+},
+"50": {
+"cik_str": 1588823,
+"ticker": "TFII",
+"title": "TFI International Inc."
+},
+"51": {
+"cik_str": 1571283,
+"ticker": "REXR",
+"title": "Rexford Industrial Realty, Inc."
+},
+"52": {
+"cik_str": 897723,
+"ticker": "SANM",
+"title": "SANMINA CORP"
+},
+"53": {
+"cik_str": 1439288,
+"ticker": "ZWS",
+"title": "Zurn Elkay Water Solutions Corp"
+},
+"54": {
+"cik_str": 1866581,
+"ticker": "BROS",
+"title": "Dutch Bros Inc."
+},
+"55": {
+"cik_str": 1368622,
+"ticker": "AVAV",
+"title": "AeroVironment Inc"
+},
+"56": {
+"cik_str": 918646,
+"ticker": "EXP",
+"title": "EAGLE MATERIALS INC"
+},
+"57": {
+"cik_str": 1126956,
+"ticker": "SR",
+"title": "SPIRE INC"
+},
+"58": {
+"cik_str": 2015845,
+"ticker": "ECG",
+"title": "Everus Construction Group, Inc."
+},
+"59": {
+"cik_str": 1381668,
+"ticker": "TFSL",
+"title": "TFS Financial CORP"
+},
+"60": {
+"cik_str": 1786842,
+"ticker": "VNT",
+"title": "Vontier Corp"
+},
+"61": {
+"cik_str": 1445305,
+"ticker": "WK",
+"title": "WORKIVA INC"
+},
+"62": {
+"cik_str": 745308,
+"ticker": "JOE",
+"title": "ST JOE Co"
+},
+"63": {
+"cik_str": 1101215,
+"ticker": "BFH",
+"title": "BREAD FINANCIAL HOLDINGS, INC."
+},
+"64": {
+"cik_str": 851520,
+"ticker": "EXPO",
+"title": "EXPONENT INC"
+},
+"65": {
+"cik_str": 1836470,
+"ticker": "SRAD",
+"title": "Sportradar Group AG"
+},
+"66": {
+"cik_str": 1032220,
+"ticker": "MMS",
+"title": "MAXIMUS, INC."
+},
+"67": {
+"cik_str": 1035201,
+"ticker": "CWT",
+"title": "CALIFORNIA WATER SERVICE GROUP"
+},
+"68": {
+"cik_str": 26780,
+"ticker": "DAN",
+"title": "DANA Inc"
+},
+"69": {
+"cik_str": 1620533,
+"ticker": "SHAK",
+"title": "Shake Shack Inc."
+},
+"70": {
+"cik_str": 790359,
+"ticker": "NBTB",
+"title": "NBT BANCORP INC"
+},
+"71": {
+"cik_str": 1685040,
+"ticker": "BHF",
+"title": "Brighthouse Financial, Inc."
+},
+"72": {
+"cik_str": 78814,
+"ticker": "PBI",
+"title": "PITNEY BOWES INC /DE/"
+},
+"73": {
+"cik_str": 1309167,
+"ticker": "AEGXF",
+"title": "Aecon Group Inc."
+},
+"74": {
+"cik_str": 1342338,
+"ticker": "HIMX",
+"title": "Himax Technologies, Inc."
+},
+"75": {
+"cik_str": 1123134,
+"ticker": "IMOS",
+"title": "CHIPMOS TECHNOLOGIES INC"
+},
+"76": {
+"cik_str": 1527753,
+"ticker": "PSNL",
+"title": "Personalis, Inc."
+},
+"77": {
+"cik_str": 2033377,
+"ticker": "MGRT",
+"title": "Mega Fortune Co Ltd"
+},
+"78": {
+"cik_str": 1000694,
+"ticker": "NVAX",
+"title": "NOVAVAX INC"
+},
+"79": {
+"cik_str": 1004702,
+"ticker": "OCFC",
+"title": "OCEANFIRST FINANCIAL CORP"
+},
+"80": {
+"cik_str": 1166663,
+"ticker": "TEN",
+"title": "TSAKOS ENERGY NAVIGATION LTD"
+},
+"81": {
+"cik_str": 1172358,
+"ticker": "DMLP",
+"title": "DORCHESTER MINERALS, L.P."
+},
+"82": {
+"cik_str": 1528437,
+"ticker": "BTT",
+"title": "BlackRock Municipal 2030 Target Term Trust"
+},
+"83": {
+"cik_str": 1867729,
+"ticker": "WRD",
+"title": "WeRide Inc."
+},
+"84": {
+"cik_str": 1771007,
+"ticker": "AFYA",
+"title": "Afya Ltd"
+},
+"85": {
+"cik_str": 1808834,
+"ticker": "PRG",
+"title": "PROG Holdings, Inc."
+},
+"86": {
+"cik_str": 1767258,
+"ticker": "XPEL",
+"title": "XPEL, Inc."
+},
+"87": {
+"cik_str": 1005210,
+"ticker": "SPH",
+"title": "SUBURBAN PROPANE PARTNERS LP"
+},
+"88": {
+"cik_str": 1477449,
+"ticker": "TDOC",
+"title": "Teladoc Health, Inc."
+},
+"89": {
+"cik_str": 97134,
+"ticker": "TNC",
+"title": "TENNANT CO"
+},
+"90": {
+"cik_str": 1490906,
+"ticker": "CFFN",
+"title": "Capitol Federal Financial, Inc."
+},
+"91": {
+"cik_str": 1085913,
+"ticker": "FMCB",
+"title": "FARMERS & MERCHANTS BANCORP"
+},
+"92": {
+"cik_str": 1846069,
+"ticker": "NXDR",
+"title": "Nextdoor Holdings, Inc."
+},
+"93": {
+"cik_str": 1778922,
+"ticker": "SGP",
+"title": "SpyGlass Pharma, Inc."
+},
+"94": {
+"cik_str": 1626971,
+"ticker": "CRVS",
+"title": "Corvus Pharmaceuticals, Inc."
+},
+"95": {
+"cik_str": 882150,
+"ticker": "MYN",
+"title": "BLACKROCK MUNIYIELD NEW YORK QUALITY FUND, INC."
+},
+"96": {
+"cik_str": 61986,
+"ticker": "MTW",
+"title": "MANITOWOC CO INC"
+},
+"97": {
+"cik_str": 1044777,
+"ticker": "OSPN",
+"title": "OneSpan Inc."
+},
+"98": {
+"cik_str": 724004,
+"ticker": "MLAB",
+"title": "MESA LABORATORIES INC /CO/"
+},
+"99": {
+"cik_str": 1866633,
+"ticker": "CCSI",
+"title": "Consensus Cloud Solutions, Inc."
+},
+"100": {
+"cik_str": 1828318,
+"ticker": "ENVX",
+"title": "Enovix Corp"
+},
+"101": {
+"cik_str": 1728688,
+"ticker": "IIIV",
+"title": "i3 Verticals, Inc."
+},
+"102": {
+"cik_str": 1884082,
+"ticker": "PSNY",
+"title": "Polestar Automotive Holding UK PLC"
+},
+"103": {
+"cik_str": 1795851,
+"ticker": "SWRD",
+"title": "Stewards, Inc."
+},
+"104": {
+"cik_str": 926282,
+"ticker": "ADTN",
+"title": "ADTRAN Holdings, Inc."
+},
+"105": {
+"cik_str": 1655759,
+"ticker": "ARVN",
+"title": "ARVINAS, INC."
+},
+"106": {
+"cik_str": 1505065,
+"ticker": "BWAY",
+"title": "Brainsway Ltd."
+},
+"107": {
+"cik_str": 895531,
+"ticker": "VCV",
+"title": "Invesco California Value Municipal Income Trust"
+},
+"108": {
+"cik_str": 1528287,
+"ticker": "NPCE",
+"title": "NeuroPace Inc"
+},
+"109": {
+"cik_str": 711669,
+"ticker": "CBAN",
+"title": "COLONY BANKCORP INC"
+},
+"110": {
+"cik_str": 1731348,
+"ticker": "TLRY",
+"title": "Tilray Brands, Inc."
+},
+"111": {
+"cik_str": 763563,
+"ticker": "CHMG",
+"title": "CHEMUNG FINANCIAL CORP"
+},
+"112": {
+"cik_str": 1005229,
+"ticker": "CMCO",
+"title": "COLUMBUS MCKINNON CORP"
+},
+"113": {
+"cik_str": 2041493,
+"ticker": "ALUB",
+"title": "Alussa Energy Acquisition Corp. II"
+},
+"114": {
+"cik_str": 2053799,
+"ticker": "KCHV",
+"title": "Kochav Defense Acquisition Corp."
+},
+"115": {
+"cik_str": 1338940,
+"ticker": "PERI",
+"title": "Perion Network Ltd."
+},
+"116": {
+"cik_str": 1951222,
+"ticker": "LAES",
+"title": "SEALSQ Corp"
+},
+"117": {
+"cik_str": 2129056,
+"ticker": "JONE",
+"title": "Jones Ventures INTL Acquisition1 Corp"
+},
+"118": {
+"cik_str": 2011674,
+"ticker": "YDES",
+"title": "YD Bio Ltd"
+},
+"119": {
+"cik_str": 1766368,
+"ticker": "MEC",
+"title": "Mayville Engineering Company, Inc."
+},
+"120": {
+"cik_str": 1835856,
+"ticker": "BETR",
+"title": "Better Home & Finance Holding Co"
+},
+"121": {
+"cik_str": 1593899,
+"ticker": "AVIR",
+"title": "Atea Pharmaceuticals, Inc."
+},
+"122": {
+"cik_str": 2061379,
+"ticker": "LWAC",
+"title": "LightWave Acquisition Corp."
+},
+"123": {
+"cik_str": 1675644,
+"ticker": "FVCB",
+"title": "FVCBankcorp, Inc."
+},
+"124": {
+"cik_str": 825202,
+"ticker": "FUND",
+"title": "SPROTT FOCUS TRUST INC."
+},
+"125": {
+"cik_str": 1901203,
+"ticker": "UCFI",
+"title": "CN Healthy Food Tech Group Corp."
+},
+"126": {
+"cik_str": 2083493,
+"ticker": "XCBE",
+"title": "X3 Acquisition Corp. Ltd."
+},
+"127": {
+"cik_str": 829365,
+"ticker": "NTPIF",
+"title": "NAM TAI PROPERTY INC."
+},
+"128": {
+"cik_str": 2065948,
+"ticker": "SOCA",
+"title": "Solarius Capital Acquisition Corp."
+},
+"129": {
+"cik_str": 2087087,
+"ticker": "BIII",
+"title": "Black Spade Acquisition III Co"
+},
+"130": {
+"cik_str": 1921050,
+"ticker": "TDRRF",
+"title": "Tudor Gold Corp."
+},
+"131": {
+"cik_str": 1759824,
+"ticker": "ALTG",
+"title": "ALTA EQUIPMENT GROUP INC."
+},
+"132": {
+"cik_str": 2039972,
+"ticker": "GMTL",
+"title": "Guardian Metal Resources PLC"
+},
+"133": {
+"cik_str": 1026655,
+"ticker": "CMT",
+"title": "CORE MOLDING TECHNOLOGIES INC"
+},
+"134": {
+"cik_str": 1725262,
+"ticker": "TYFG",
+"title": "Tri-County Financial Group, Inc."
+},
+"135": {
+"cik_str": 2147869,
+"ticker": "AGYXY",
+"title": "AGILYX ASA / ADR"
+},
+"136": {
+"cik_str": 2025416,
+"ticker": "OWLS",
+"title": "OBOOK HOLDINGS INC."
+},
+"137": {
+"cik_str": 1863006,
+"ticker": "VLN",
+"title": "Valens Semiconductor Ltd."
+},
+"138": {
+"cik_str": 1566610,
+"ticker": "TONX",
+"title": "TON Strategy Co"
+},
+"139": {
+"cik_str": 2036042,
+"ticker": "SION",
+"title": "Sionna Therapeutics, Inc."
+},
+"140": {
+"cik_str": 1382101,
+"ticker": "STRO",
+"title": "SUTRO BIOPHARMA, INC."
+},
+"141": {
+"cik_str": 1649744,
+"ticker": "DLTH",
+"title": "DULUTH HOLDINGS INC."
+},
+"142": {
+"cik_str": 1583962,
+"ticker": "KTGDF",
+"title": "K2 Gold Corp"
+},
+"143": {
+"cik_str": 2025341,
+"ticker": "POLE",
+"title": "Andretti Acquisition Corp. II"
+},
+"144": {
+"cik_str": 1408534,
+"ticker": "FGBI",
+"title": "First Guaranty Bancshares, Inc."
+},
+"145": {
+"cik_str": 2076561,
+"ticker": "PAXG",
+"title": "Pine Tree Acquisition Corp."
+},
+"146": {
+"cik_str": 2093667,
+"ticker": "MRUWY",
+"title": "Maruwa Co., Ltd./ADR"
+},
+"147": {
+"cik_str": 1745114,
+"ticker": "MOLN",
+"title": "MOLECULAR PARTNERS AG"
+},
+"148": {
+"cik_str": 2098669,
+"ticker": "UAC",
+"title": "United Acquisition Corp. I"
+},
+"149": {
+"cik_str": 1864597,
+"ticker": "AURFF",
+"title": "Tincorp Metals Inc."
+},
+"150": {
+"cik_str": 1828377,
+"ticker": "FTCO",
+"title": "Fortitude Gold Corp"
+},
+"151": {
+"cik_str": 1683553,
+"ticker": "SPRB",
+"title": "SPRUCE BIOSCIENCES, INC."
+},
+"152": {
+"cik_str": 1979332,
+"ticker": "CPBI",
+"title": "Central Plains Bancshares, Inc."
+},
+"153": {
+"cik_str": 1971532,
+"ticker": "TELO",
+"title": "Telomir Pharmaceuticals, Inc."
+},
+"154": {
+"cik_str": 814676,
+"ticker": "CPSH",
+"title": "CPS TECHNOLOGIES CORP/DE/"
+},
+"155": {
+"cik_str": 1932737,
+"ticker": "AIIO",
+"title": "ROBO.AI INC."
+},
+"156": {
+"cik_str": 1429260,
+"ticker": "FBIO",
+"title": "Fortress Biotech, Inc."
+},
+"157": {
+"cik_str": 1520048,
+"ticker": "PVL",
+"title": "Permianville Royalty Trust"
+},
+"158": {
+"cik_str": 1516899,
+"ticker": "YTRA",
+"title": "Yatra Online, Inc."
+},
+"159": {
+"cik_str": 1291855,
+"ticker": "SPCB",
+"title": "SuperCom Ltd"
+},
+"160": {
+"cik_str": 1859795,
+"ticker": "NVX",
+"title": "NOVONIX Ltd"
+},
+"161": {
+"cik_str": 1877939,
+"ticker": "CTM",
+"title": "Castellum, Inc."
+},
+"162": {
+"cik_str": 1474903,
+"ticker": "BGSF",
+"title": "BGSF, INC."
+},
+"163": {
+"cik_str": 1635729,
+"ticker": "EQTRF",
+"title": "Altamira Gold Corp."
+},
+"164": {
+"cik_str": 1507957,
+"ticker": "IPWR",
+"title": "Ideal Power Inc."
+},
+"165": {
+"cik_str": 1495231,
+"ticker": "IZEA",
+"title": "IZEA Worldwide, Inc."
+},
+"166": {
+"cik_str": 850027,
+"ticker": "GRF",
+"title": "EAGLE CAPITAL GROWTH FUND, INC."
+},
+"167": {
+"cik_str": 2063863,
+"ticker": "ELWT",
+"title": "Elauwit Connection, Inc."
+},
+"168": {
+"cik_str": 1769731,
+"ticker": "AMTD",
+"title": "AMTD IDEA GROUP"
+},
+"169": {
+"cik_str": 1527038,
+"ticker": "BZDLF",
+"title": "KINCORA COPPER LTD"
+},
+"170": {
+"cik_str": 1546853,
+"ticker": "SKKY",
+"title": "Skkynet Cloud Systems, Inc."
+},
+"171": {
+"cik_str": 1658678,
+"ticker": "BSEM",
+"title": "BioStem Technologies, Inc."
+},
+"172": {
+"cik_str": 1005516,
+"ticker": "BOSC",
+"title": "BOS BETTER ONLINE SOLUTIONS LTD"
+},
+"173": {
+"cik_str": 1632127,
+"ticker": "CABO",
+"title": "Cable One, Inc."
+},
+"174": {
+"cik_str": 896493,
+"ticker": "GPUS",
+"title": "Hyperscale Data, Inc."
+},
+"175": {
+"cik_str": 1759546,
+"ticker": "SNFI",
+"title": "Stark Novus Financial Inc."
+},
+"176": {
+"cik_str": 1474167,
+"ticker": "COSM",
+"title": "Cosmos Health Inc."
+},
+"177": {
+"cik_str": 1963088,
+"ticker": "ATCH",
+"title": "AtlasClear Holdings, Inc."
+},
+"178": {
+"cik_str": 1912847,
+"ticker": "USEA",
+"title": "United Maritime Corp"
+},
+"179": {
+"cik_str": 1479480,
+"ticker": "CGDXF",
+"title": "XALI GOLD CORP."
+},
+"180": {
+"cik_str": 1030471,
+"ticker": "UTSI",
+"title": "UTSTARCOM HOLDINGS CORP."
+},
+"181": {
+"cik_str": 1442620,
+"ticker": "RCON",
+"title": "Recon Technology, Ltd"
+},
+"182": {
+"cik_str": 924515,
+"ticker": "GTHP",
+"title": "GUIDED THERAPEUTICS INC"
+},
+"183": {
+"cik_str": 1099160,
+"ticker": "BBGI",
+"title": "BEASLEY BROADCAST GROUP INC"
+},
+"184": {
+"cik_str": 2132461,
+"ticker": "TTMSF",
+"title": "Titiminas Silver Inc."
+},
+"185": {
+"cik_str": 1711786,
+"ticker": "RKTO",
+"title": "Rocket One Inc."
+},
+"186": {
+"cik_str": 10048,
+"ticker": "BRN",
+"title": "BARNWELL INDUSTRIES INC"
+},
+"187": {
+"cik_str": 2021688,
+"ticker": "UFG",
+"title": "Uni-Fuels Holdings Ltd"
+},
+"188": {
+"cik_str": 1481504,
+"ticker": "XERI",
+"title": "XERIANT, INC."
+},
+"189": {
+"cik_str": 894158,
+"ticker": "TOVX",
+"title": "Theriva Biologics, Inc."
+},
+"190": {
+"cik_str": 1923780,
+"ticker": "NCL",
+"title": "Northann Corp."
+},
+"191": {
+"cik_str": 1115864,
+"ticker": "ILXP",
+"title": "ECOMINAS CORP."
+},
+"192": {
+"cik_str": 1839285,
+"ticker": "HCTI",
+"title": "Healthcare Triangle, Inc."
+},
+"193": {
+"cik_str": 2099727,
+"ticker": "INEOF",
+"title": "INEO Tech Corp."
+},
+"194": {
+"cik_str": 1769768,
+"ticker": "EJH",
+"title": "E-Home Household Service Holdings Ltd"
+},
+"195": {
+"cik_str": 1550913,
+"ticker": "MKZR",
+"title": "MacKenzie Realty Capital, Inc."
+},
+"196": {
+"cik_str": 1168981,
+"ticker": "LVRLF",
+"title": "CordovaCann Corp."
+},
+"197": {
+"cik_str": 1393772,
+"ticker": "BUDZ",
+"title": "WEED, INC."
+},
+"198": {
+"cik_str": 1825349,
+"ticker": "CHSN",
+"title": "Chanson International Holding"
+},
+"199": {
+"cik_str": 923601,
+"ticker": "RIME",
+"title": "Algorhythm Holdings, Inc."
+},
+"200": {
+"cik_str": 1680513,
+"ticker": "IPTNF",
+"title": "IMPACT ANALYTICS INC."
+},
+"201": {
+"cik_str": 1355790,
+"ticker": "ISCO",
+"title": "International Stem Cell CORP"
+},
+"202": {
+"cik_str": 1879848,
+"ticker": "PEVM",
+"title": "PHOENIX MOTOR INC."
+},
+"203": {
+"cik_str": 2113733,
+"ticker": "BOGD",
+"title": "Bogd FT Ltd"
+},
+"204": {
+"cik_str": 2138369,
+"ticker": "SIAMY",
+"title": "Siam Global House Public Co Limited/ADR"
+},
+"205": {
+"cik_str": 64996,
+"ticker": "MCY",
+"title": "MERCURY GENERAL CORP"
+},
+"206": {
+"cik_str": 49938,
+"ticker": "IMO",
+"title": "IMPERIAL OIL LTD"
+},
+"207": {
+"cik_str": 2155709,
+"ticker": "SGMIY",
+"title": "SG Micro Corp/ADR"
+},
+"208": {
+"cik_str": 1316463,
+"ticker": "GLQ",
+"title": "Clough Global Equity Fund"
+},
+"209": {
+"cik_str": 2015502,
+"ticker": "LPAAU",
+"title": "Launch One Acquisition Corp."
+},
+"210": {
+"cik_str": 1320375,
+"ticker": "BOE",
+"title": "BlackRock Enhanced Global Dividend Trust"
+},
+"211": {
+"cik_str": 1009919,
+"ticker": "IVHI",
+"title": "Invech Holdings, Inc."
+},
+"212": {
+"cik_str": 2087035,
+"ticker": "AFNX",
+"title": "AfterNext Acquisition I Corp."
+},
+"213": {
+"cik_str": 2033615,
+"ticker": "MGNO",
+"title": "Magnolia Bancorp, Inc."
+},
+"214": {
+"cik_str": 2141583,
+"ticker": "RZRA",
+"title": "Rezera Inc."
+},
+"215": {
+"cik_str": 2155258,
+"ticker": "JSTYY",
+"title": "JOST Werke SE/ADR"
+},
+"216": {
+"cik_str": 1275617,
+"ticker": "UTF",
+"title": "COHEN & STEERS INFRASTRUCTURE FUND INC"
+},
+"217": {
+"cik_str": 1328598,
+"ticker": "FXE",
+"title": "Invesco CurrencyShares Euro Trust"
+},
+"218": {
+"cik_str": 1725210,
+"ticker": "ETHE",
+"title": "Grayscale Ethereum Staking ETF"
+},
+"219": {
+"cik_str": 799195,
+"ticker": "USA",
+"title": "LIBERTY ALL STAR EQUITY FUND"
+},
+"220": {
+"cik_str": 818851,
+"ticker": "NCA",
+"title": "NUVEEN CALIFORNIA MUNICIPAL VALUE FUND"
+},
+"221": {
+"cik_str": 1430725,
+"ticker": "GSL",
+"title": "Global Ship Lease, Inc."
+},
+"222": {
+"cik_str": 100826,
+"ticker": "UEPEP",
+"title": "UNION ELECTRIC CO"
+},
+"223": {
+"cik_str": 1581760,
+"ticker": "LIFX",
+"title": "Life360, Inc."
+},
+"224": {
+"cik_str": 1958140,
+"ticker": "BATRK",
+"title": "Atlanta Braves Holdings, Inc."
+},
+"225": {
+"cik_str": 729580,
+"ticker": "BELFB",
+"title": "BEL FUSE INC /NJ"
+},
+"226": {
+"cik_str": 1660734,
+"ticker": "TRTN-PA",
+"title": "Triton International Ltd"
+},
+"227": {
+"cik_str": 907254,
+"ticker": "BFS-PD",
+"title": "SAUL CENTERS, INC."
+},
+"228": {
+"cik_str": 915840,
+"ticker": "BZH",
+"title": "BEAZER HOMES USA INC"
+},
+"229": {
+"cik_str": 1762506,
+"ticker": "VSOGF",
+"title": "Vista Energy, S.A.B. de C.V."
+},
+"230": {
+"cik_str": 1799191,
+"ticker": "DFPH",
+"title": "Starling Oncology, Inc."
+},
+"231": {
+"cik_str": 23426,
+"ticker": "CNLTP",
+"title": "CONNECTICUT LIGHT & POWER CO"
+},
+"232": {
+"cik_str": 943034,
+"ticker": "AATC",
+"title": "AUTOSCOPE TECHNOLOGIES CORP"
+},
+"233": {
+"cik_str": 1723517,
+"ticker": "UCASU",
+"title": "UC Asset LP"
+},
+"234": {
+"cik_str": 1435064,
+"ticker": "CETXP",
+"title": "CEMTREX INC"
+},
+"235": {
+"cik_str": 1975222,
+"ticker": "SSHT",
+"title": "SSHT S&T Group Ltd."
+},
+"236": {
+"cik_str": 1898643,
+"ticker": "MOBBW",
+"title": "Mobilicom Ltd"
+},
+"237": {
+"cik_str": 1518336,
+"ticker": "DREM",
+"title": "Dream Homes & Development Corp."
+},
+"238": {
+"cik_str": 2125567,
+"ticker": "SAMO-UN",
+"title": "Samos Energy Acquisition Corp"
+},
+"239": {
+"cik_str": 2077010,
+"ticker": "OTGAU",
+"title": "OTG Acquisition Corp. I"
+},
+"240": {
+"cik_str": 2051985,
+"ticker": "IRHOR",
+"title": "Iron Horse Acquisition II Corp."
+},
+"241": {
+"cik_str": 769594,
+"ticker": "NPPXF",
+"title": "NIPPON TELEGRAPH & TELEPHONE CORP"
+},
+"242": {
+"cik_str": 2028735,
+"ticker": "SPEGU",
+"title": "Silver Pegasus Acquisition Corp."
+},
+"243": {
+"cik_str": 2111838,
+"ticker": "HYAC-UN",
+"title": "Haymaker Acquisition Corp V"
+},
+"244": {
+"cik_str": 2028735,
+"ticker": "SPEGR",
+"title": "Silver Pegasus Acquisition Corp."
+},
+"245": {
+"cik_str": 1841761,
+"ticker": "GROVW",
+"title": "Grove Collaborative Holdings, Inc."
+},
+"246": {
+"cik_str": 1920294,
+"ticker": "RZLVW",
+"title": "REZOLVE AI PLC"
+},
+"247": {
+"cik_str": 2116230,
+"ticker": "NCOOW",
+"title": "Southern Cross Acquisition I Corp."
+},
+"248": {
+"cik_str": 2023676,
+"ticker": "LPBBW",
+"title": "Launch Two Acquisition Corp."
+},
+"249": {
+"cik_str": 1754323,
+"ticker": "XTKGF",
+"title": "X3 Holdings Co., Ltd."
+},
+"250": {
+"cik_str": 1801602,
+"ticker": "SBIGW",
+"title": "SBIG Holdings, Inc."
+},
+"251": {
+"cik_str": 312070,
+"ticker": "TAPR",
+"title": "BARCLAYS BANK PLC"
+},
+"252": {
+"cik_str": 1280784,
+"ticker": "HCXY",
+"title": "Hercules Capital, Inc."
+},
+"253": {
+"cik_str": 1234006,
+"ticker": "GOODO",
+"title": "GLADSTONE COMMERCIAL CORP"
+},
+"254": {
+"cik_str": 1951593,
+"ticker": "NNRGF",
+"title": "Ninepoint Energy Fund"
+},
+"255": {
+"cik_str": 827876,
+"ticker": "CLSKW",
+"title": "CLEANSPARK, INC."
+},
+"256": {
+"cik_str": 1867102,
+"ticker": "EVBWF",
+"title": "Vertical Aerospace Ltd."
+},
+"257": {
+"cik_str": 1774163,
+"ticker": "IVBXF",
+"title": "Innovent Biologics Inc/ADR"
+},
+"258": {
+"cik_str": 831001,
+"ticker": "C-PN",
+"title": "CITIGROUP INC"
+},
+"259": {
+"cik_str": 736772,
+"ticker": "CCNEP",
+"title": "CNB FINANCIAL CORP/PA"
+},
+"260": {
+"cik_str": 930236,
+"ticker": "RWTP",
+"title": "REDWOOD TRUST INC"
+},
+"261": {
+"cik_str": 1527590,
+"ticker": "RC-PC",
+"title": "Ready Capital Corp"
+},
+"262": {
+"cik_str": 1077428,
+"ticker": "TCBI-PB",
+"title": "TEXAS CAPITAL BANCSHARES INC/TX"
+},
+"263": {
+"cik_str": 2025608,
+"ticker": "SOUL-UN",
+"title": "Soulpower Acquisition Corp."
+},
+"264": {
+"cik_str": 1986694,
+"ticker": "BBCIW",
+"title": "Bradbury Capital Inc."
+},
+"265": {
+"cik_str": 2076163,
+"ticker": "SVIAW",
+"title": "Silvia, Inc."
+},
+"266": {
+"cik_str": 2073893,
+"ticker": "DLMAF",
+"title": "Dollarama Inc./ADR"
+},
+"267": {
+"cik_str": 1956648,
+"ticker": "NOEMR",
+"title": "CO2 Energy Transition Corp."
+},
+"268": {
+"cik_str": 2062522,
+"ticker": "GMWKF",
+"title": "GAMES WORKSHOP GROUP PLC/ADR"
+},
+"269": {
+"cik_str": 2083221,
+"ticker": "SPIWF",
+"title": "SPIE SA/ADR"
+},
+"270": {
+"cik_str": 2099232,
+"ticker": "FMACR",
+"title": "Future Money Acquisition Corp"
+},
+"271": {
+"cik_str": 2038439,
+"ticker": "VWAVW",
+"title": "VisionWave Holdings, Inc."
+},
+"272": {
+"cik_str": 2095161,
+"ticker": "DBCAU",
+"title": "D. Boral Acquisition I Corp."
+},
+"273": {
+"cik_str": 2055459,
+"ticker": "RDAGU",
+"title": "Republic Digital Acquisition Co"
+},
+"274": {
+"cik_str": 927971,
+"ticker": "SMHU",
+"title": "BANK OF MONTREAL /CAN/"
+},
+"275": {
+"cik_str": 927971,
+"ticker": "SMHD",
+"title": "BANK OF MONTREAL /CAN/"
+},
+"276": {
+"cik_str": 1841425,
+"ticker": "VGASW",
+"title": "Verde Clean Fuels, Inc."
+},
+"277": {
+"cik_str": 1295810,
+"ticker": "SHO-PI",
+"title": "Sunstone Hotel Investors, Inc."
+},
+"278": {
+"cik_str": 1840199,
+"ticker": "MLKWF",
+"title": "Waldencast plc"
+},
+"279": {
+"cik_str": 1546066,
+"ticker": "PBNAF",
+"title": "PEMBINA PIPELINE CORP"
+},
+"280": {
+"cik_str": 310522,
+"ticker": "FNMAP",
+"title": "FEDERAL NATIONAL MORTGAGE ASSOCIATION FANNIE MAE"
+},
+"281": {
+"cik_str": 2085485,
+"ticker": "TRAD-RI",
+"title": "APEX Tech Acquisition Inc."
+},
+"282": {
+"cik_str": 11544,
+"ticker": "WRB-PG",
+"title": "BERKLEY W R CORP"
+},
+"283": {
+"cik_str": 1957489,
+"ticker": "ABLVW",
+"title": "Able View Global Inc."
+},
+"284": {
+"cik_str": 1733968,
+"ticker": "WRLWF",
+"title": "West Red Lake Gold Mines Ltd."
+},
+"285": {
+"cik_str": 1733968,
+"ticker": "WRLRF",
+"title": "West Red Lake Gold Mines Ltd."
+},
+"286": {
+"cik_str": 2084563,
+"ticker": "LFACU",
+"title": "Leapfrog Acquisition Corp"
+},
+"287": {
+"cik_str": 2109869,
+"ticker": "XLABW",
+"title": "Exascale Labs Holdings Inc."
+},
+"288": {
+"cik_str": 2081532,
+"ticker": "BLRKW",
+"title": "Bluerock Acquisition Corp."
+},
+"289": {
+"cik_str": 2094712,
+"ticker": "FJDIW",
+"title": "ARC Group Securities Acquisition I"
+},
+"290": {
+"cik_str": 2041493,
+"ticker": "ALUB-WT",
+"title": "Alussa Energy Acquisition Corp. II"
+},
+"291": {
+"cik_str": 2091222,
+"ticker": "SAAQU",
+"title": "Space Asset Acquisition Corp."
+},
+"292": {
+"cik_str": 895728,
+"ticker": "ENBFF",
+"title": "ENBRIDGE INC"
+},
+"293": {
+"cik_str": 1585101,
+"ticker": "HGIT",
+"title": "HINES GLOBAL INCOME TRUST, INC."
+},
+"294": {
+"cik_str": 1434754,
+"ticker": "SB-PD",
+"title": "SAFE BULKERS, INC."
+},
+"295": {
+"cik_str": 2010982,
+"ticker": "PVIT",
+"title": "Palisades Venture Inc."
+},
+"296": {
+"cik_str": 2149111,
+"ticker": "PITAF",
+"title": "Poste Italiane S.p.A./ADR"
+},
+"297": {
+"cik_str": 2131813,
+"ticker": "NWCLW",
+"title": "newcleo plc"
+},
+"298": {
+"cik_str": 1969729,
+"ticker": "RCWBY",
+"title": "Rockwool A/S/ADR"
+},
+"299": {
+"cik_str": 2076765,
+"ticker": "ELVX",
+"title": "Elventix Technology Corp"
+}
+}
