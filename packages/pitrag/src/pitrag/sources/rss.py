@@ -3,7 +3,11 @@ source's `url` setting). Parsed with xml.etree, no extra dependency.
 
 Tickers come from the item's own ticker field (a <category> such as "Nasdaq:MSFT", as GlobeNewswire
 writes them), else from a registry name match on the headline; an item naming no universe company is
-skipped. Records use source "rss" and provider = the feed name; ids are rss:<feed name>:<guid or link>.
+skipped. Records use source "rss" and provider = the feed name.
+
+Ids are rss:<guid or link>, without the feed name, so a release carried by two organisation feeds is one
+record. Note Record.source is "rss" while Source.name is the feed name: the pipeline keys the raw store
+and the (source, provider) allowlist on Record.source, and reports health under Source.name.
 The body is the item description as sent; cleaning happens downstream.
 """
 from __future__ import annotations
@@ -46,16 +50,20 @@ class RssWire:
     def __init__(self, settings: SourceSettings):
         self.settings = settings
         self.name = settings.name
+        self.warnings: list[str] = []
 
     def fetch(self, client: httpx.Client, registry: Registry, since: pd.Timestamp,
               now: pd.Timestamp) -> list[Record]:
         if not self.settings.url:
             raise SourceError(self.name, None, "no feed url configured")
+        self.warnings = []
         r = get(self.name, client, self.settings.url)
         try:
             items = ET.fromstring(r.content).findall("./channel/item")
         except ET.ParseError:
-            raise SourceError(self.name, None, "feed is not well-formed XML") from None
+            items = None
+        if items is None:
+            raise SourceError(self.name, None, "feed is not well-formed XML")
         out = []
         for it in items:
             headline = (it.findtext("title") or "").strip()
@@ -70,7 +78,7 @@ class RssWire:
             if not tickers:
                 continue
             out.append(Record(
-                id=f"rss:{self.name}:{key}", version=0, source="rss", provider=self.name,
+                id=f"rss:{key}", version=0, source="rss", provider=self.name,
                 tickers=tuple(sorted(tickers)), headline=headline,
                 body=(it.findtext("description") or "").strip(), url=(it.findtext("link") or "").strip(),
                 publisher=(it.findtext(f"{DC}creator") or self.name).strip(),

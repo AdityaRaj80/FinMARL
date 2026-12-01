@@ -76,8 +76,11 @@ def test_alpaca_renamed_symbol(keys):
     assert r.tickers == ("AAPL", "META")  # FB -> META, one record for all of its tickers
 
 
-def sec_handler(log):
+def sec_handler(log, fail=()):
     def handler(req):
+        if req.url.path in fail:
+            log.append(("get", req.url.path, req.headers.get("user-agent")))
+            return httpx.Response(fail[req.url.path])
         log.append(("get", req.url.path, req.headers.get("user-agent")))
         path = req.url.path
         if path == "/submissions/CIK0000320193.json":
@@ -129,6 +132,46 @@ def test_sec_rate_limit(keys):
     assert all(e[1] >= 0.1 for e in events if e[0] == "sleep")
 
 
+MSFT_SUBMISSIONS = {"filings": {"recent": {
+    "accessionNumber": ["0000789019-26-000050"], "filingDate": ["2026-11-25"],
+    "acceptanceDateTime": ["2026-11-25T21:00:00.000Z"], "form": ["10-Q"], "items": [""],
+    "primaryDocument": ["msft-10q.htm"]}}}
+EXHIBIT = "/Archives/edgar/data/320193/000032019326000104/a8-kex991.htm"
+
+
+def test_sec_bad_exhibit_skipped_others_kept(keys):
+    base = sec_handler([], fail={EXHIBIT: 404})
+
+    def handler(req):
+        if req.url.path == "/submissions/CIK0000789019.json":
+            return httpx.Response(200, json=MSFT_SUBMISSIONS)
+        return base(req)
+
+    src = SecFilings(settings("sec"), sleep=lambda s: None)
+    src.warnings = ["stale"]
+    recs = src.fetch(client(handler), registry(), SINCE, NOW)
+    ids = [r.id for r in recs]
+    assert "sec:0000320193-26-000104" not in ids  # retried next poll
+    assert "sec:0000789019-26-000050" in ids and "sec:0000320193-26-000103" in ids
+    assert src.warnings == ["sec:0000320193-26-000104 exhibit: 404"]
+    assert all(AGENT not in w for w in src.warnings)
+
+
+def test_sec_bad_submissions_skips_ticker(keys):
+    src = SecFilings(settings("sec"), sleep=lambda s: None)
+    recs = src.fetch(client(sec_handler([], fail={"/submissions/CIK0001326801.json": 503})),
+                     registry(), SINCE, NOW)
+    assert len(recs) == 3 and src.warnings == ["META submissions: 503"]
+
+
+def test_sec_all_failed_raises(keys):
+    src = SecFilings(settings("sec"), sleep=lambda s: None)
+    with pytest.raises(SourceError) as e:
+        src.fetch(client(lambda r: httpx.Response(503)), registry(), SINCE, NOW)
+    assert e.value.status == 503 and AGENT not in str(e.value)
+    assert len(src.warnings) == 3
+
+
 def test_sec_error_carries_status_not_agent(keys):
     src = SecFilings(settings("sec"), sleep=lambda s: None)
     with pytest.raises(SourceError) as e:
@@ -149,7 +192,7 @@ def test_rss_tags_by_name():
     recs = src.fetch(client(handler), registry(), SINCE, NOW)
     assert seen == [url]
     # item 3 names no universe company; item 4 is before `since`
-    assert [r.id for r in recs] == ["rss:globenewswire:synthetic-guid-1", "rss:globenewswire:synthetic-guid-2"]
+    assert [r.id for r in recs] == ["rss:synthetic-guid-1", "rss:synthetic-guid-2"]
     one, two = recs
     assert one.tickers == ("MSFT",)  # from the ticker field, though the headline names no company
     assert two.tickers == ("AAPL",)  # by registry name match on the headline
@@ -175,4 +218,30 @@ def test_source_failure_is_reported_not_raised(keys):
     assert "500" in str(err)
     for s in (KEY, SECRET_KEY):
         assert s not in str(err) and s not in repr(err) and s not in str(err.args)
-    assert not isinstance(err, httpx.HTTPError) and err.__cause__ is None
+    assert not isinstance(err, httpx.HTTPError) and err.__cause__ is None and err.__context__ is None
+    assert src.warnings == []
+
+
+def test_connect_error_holds_no_request(keys):
+    def handler(req):
+        raise httpx.ConnectError("synthetic refusal", request=req)
+
+    with pytest.raises(SourceError) as e:
+        AlpacaNews(settings("alpaca")).fetch(client(handler), registry(), SINCE, NOW)
+    err = e.value
+    assert err.status is None and "ConnectError" in str(err)
+    assert err.__cause__ is None and err.__context__ is None
+    for s in (KEY, SECRET_KEY):
+        assert s not in str(err) and s not in repr(err) and s not in str(err.args)
+
+
+def test_alpaca_repeated_token_stops(keys):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return httpx.Response(200, json={"news": [], "next_page_token": "same"})
+
+    with pytest.raises(SourceError) as e:
+        AlpacaNews(settings("alpaca")).fetch(client(handler), registry(), SINCE, NOW)
+    assert "paging" in str(e.value) and len(calls) == 2

@@ -19,6 +19,7 @@ from .base import SourceError, get, utc
 
 ALPACA_NEWS = "https://data.alpaca.markets/v1beta1/news"
 AUDITED = {"benzinga"}
+MAX_PAGES = 1000
 
 
 class AlpacaNews:
@@ -27,6 +28,7 @@ class AlpacaNews:
     def __init__(self, settings: SourceSettings):
         self.settings = settings
         self.url = settings.url or ALPACA_NEWS
+        self.warnings: list[str] = []
 
     def fetch(self, client: httpx.Client, registry: Registry, since: pd.Timestamp,
               now: pd.Timestamp) -> list[Record]:
@@ -36,7 +38,8 @@ class AlpacaNews:
         symbols = sorted({s for t in registry.tickers for s in (t, *registry.get(t).former)})
         params = dict(symbols=",".join(symbols), start=utc(since).isoformat(), end=utc(now).isoformat(),
                       limit=50, sort="asc", include_content="true")
-        out = []
+        self.warnings = []
+        out, tokens = [], set()
         while True:
             r = get(self.name, client, self.url, params=params, headers=headers)
             try:
@@ -47,9 +50,16 @@ class AlpacaNews:
                         out.append(rec)
                 token = page.get("next_page_token")
             except (ValueError, KeyError, TypeError, AttributeError) as e:
-                raise SourceError(self.name, None, f"unreadable news page ({type(e).__name__})") from None
+                bad = type(e).__name__
+            else:
+                bad = None
+            if bad is not None:
+                raise SourceError(self.name, None, f"unreadable news page ({bad})")
             if not token:
                 return sorted(out, key=lambda x: (x.published_utc, x.id))
+            if token in tokens or len(tokens) + 1 >= MAX_PAGES:
+                raise SourceError(self.name, None, "paging did not end (repeated token or page limit)")
+            tokens.add(token)
             params["page_token"] = token
 
     def _record(self, n: dict, registry: Registry, now: pd.Timestamp) -> Record | None:
