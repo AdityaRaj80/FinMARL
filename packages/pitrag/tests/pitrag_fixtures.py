@@ -19,6 +19,8 @@ class StubEmbedder:
     """Deterministic hashing-trick vectors, so dense search runs without a model download."""
 
     def encode(self, text, normalize_embeddings=True, **_):
+        if isinstance(text, (list, tuple)):  # a batch, as SentenceTransformer takes one: one row per text
+            return np.stack([self.encode(t) for t in text]) if text else np.zeros((0, index.DIM), np.float32)
         v = np.zeros(index.DIM, dtype=np.float32)
         for w in re.findall(r"[a-z0-9]+", text.lower()):
             v[int.from_bytes(w.encode()[:8].ljust(8, b"\0"), "little") % index.DIM] += 1
