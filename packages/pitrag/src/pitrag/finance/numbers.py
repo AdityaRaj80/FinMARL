@@ -1,6 +1,7 @@
 """Rule-based EPS and revenue extraction from sentences (H6: numbers are extracted, never generated).
 
-This is the finance layer: the generic evidence core only imports METRICS from here."""
+This is the finance layer. The generic evidence core imports only METRICS from here (deferred, inside
+flag_conflicts); this module in turn imports TOL and NUMBER_IN_CLAIM from the core (pitrag.evidence)."""
 import re
 
 from pitrag.evidence import NUMBER_IN_CLAIM, TOL  # noqa: F401  (owned by the core; re-exported here)

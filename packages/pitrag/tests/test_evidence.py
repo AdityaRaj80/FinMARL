@@ -102,8 +102,9 @@ def test_flag_conflicts_flags_reported_not_estimates():
     a = {"chunk_id": "a", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps", "value": 1.20, "unit": ""}]}
     b = {"chunk_id": "b", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps", "value": 1.50, "unit": ""}]}
     e = {"chunk_id": "e", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps_estimate", "value": 9.0, "unit": ""}]}
-    flag_conflicts([a, b, e])
-    assert a["conflicts"] == [] and e["conflicts"] == []
+    e2 = {"chunk_id": "e2", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps_estimate", "value": 10.0, "unit": ""}]}
+    flag_conflicts([a, b, e, e2])
+    assert a["conflicts"] == [] and e["conflicts"] == [] and e2["conflicts"] == []
     assert [c["other_chunk_id"] for c in b["conflicts"]] == ["a"]
 
 
