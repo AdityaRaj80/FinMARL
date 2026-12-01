@@ -49,6 +49,13 @@ Vectors from the earlier `rag.duckdb` (same model and chunk text) are imported b
 instead of being recomputed. That build had embedded only 450,560 of 983,056 chunks, so the
 rest are embedded here (`index embed`, resumable).
 
+**pitrag schema 2.** Retrieval now runs on the `pitrag` package (`packages/pitrag`), which reads only
+schema-2 indexes (per-chunk `eff_at`, an index kind and a watermark). An existing `data/rag` index built
+before it is refused with a "rebuild" error: rebuild both with `python scripts/build_rag.py tables` and
+`python scripts/build_rag.py sec-index`. Vectors are keyed by text hash and are kept, so nothing is
+re-embedded. After the rebuild, run the equivalence check T8 (`python scripts/pitrag_equivalence.py`),
+which compares retrieval results before and after the move to pitrag.
+
 ## 5. Retrieval
 
 ```

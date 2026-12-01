@@ -13,7 +13,13 @@ command line, or in logs.
 | `SEC_USER_AGENT` | the `sec` source and the first download of SEC's ticker file (e.g. `"Your Name you@example.com"`) |
 | `PITRAG_TOKEN` | `pitrag serve --host` with anything other than `127.0.0.1`, `localhost` or `::1` |
 
-A source whose secret is missing shows as `"off"` in `/health`, and the rest keep running.
+A source enabled in `pitrag.yaml` whose secret is missing shows as `"degraded"` in `/health`, with
+`off_reason` naming the variable: it holds the watermark back. The rest keep running.
+
+`allowed` in `pitrag.yaml` lists the (source, provider) pairs cleared for retrieval, e.g. `[alpaca, benzinga]`,
+`[sec, sec]`, and `[rss, <feed name>]` for an RSS wire (the feed name is its key under `sources`). With a
+source enabled and `allowed` empty, `pitrag serve` and `pitrag ingest` exit 2 at once: nothing could ever be
+retrieved.
 
 - **Windows:** set user variables once with `setx APCA_API_KEY_ID "..."` (or through System Properties >
   Environment Variables). A scheduled task that runs as you picks them up at its next start.
@@ -40,7 +46,7 @@ with `index locked by PID <n>`. A lock file left by a crashed process does not b
 ## Commands
 
 ```
-pitrag serve   [--host 127.0.0.1] [--port 8765] --config pitrag.yaml   # HTTP service + poller
+pitrag serve   [--host 127.0.0.1] [--port 8765] [--filings research.duckdb] --config pitrag.yaml   # HTTP service + poller
 pitrag ingest  --once | --every 10 --config pitrag.yaml                # poll without a server
 pitrag backfill --source alpaca --from 2016-01-01 [--to 2026-11-30] --config pitrag.yaml
 pitrag backfill --rebuild --config pitrag.yaml                         # live index again from raw/
@@ -56,15 +62,28 @@ pitrag features --date today|YYYY-MM-DD [--from DATE] [--tickers A,B] [--session
 does not run the server.
 
 `backfill` and `embed` use the GPU if one is present; the live path never needs one. Run them by hand, when
-the machine is otherwise idle. `backfill --rebuild` takes the lock, so stop the server first; the previous
-live index is kept as `live.duckdb.bak`.
+the machine is otherwise idle. `--from` / `--to` take a date or a time with an explicit offset
+(`2016-01-01`, `2016-01-01T09:30:00-05:00`); a date without an offset is UTC.
+
+`backfill --source alpaca` walks the range one UTC calendar month at a time: each month is fetched and
+committed as its own batch in `research_raw/`. If a month fails, the months before it are kept and the
+command exits 1 naming the month to resume from (`--from YYYY-MM-01`); the research index is built when a
+run completes, over everything `research_raw/` holds. `backfill --source sec` covers only each company's
+`filings.recent` list in SEC's submissions file (about its last 1,000 filings), so older filings of very
+active filers are not backfilled.
+
+`backfill --rebuild` takes the lock, so stop the server first; the previous live index is kept as
+`live.duckdb.bak`, together with its write-ahead log (`live.duckdb.bak.wal`) if a crash left one.
+
+`serve --filings research.duckdb` gives retrieval its filing checks and `/features` its verification
+counts; without it items say `"not_checked"` and those counts are null.
 
 ## Starting the server at logon
 
 ### Windows (Task Scheduler)
 
 Create the task once from a terminal (adjust the paths; `pitrag` is on `PATH` after `pip install -e
-packages/pitrag[serve]`):
+"packages/pitrag[serve,embed]"`):
 
 ```bat
 schtasks /Create /TN "pitrag serve" /SC ONLOGON /RL LIMITED /F ^
@@ -114,8 +133,9 @@ CRON_TZ=America/New_York
 - **While the server runs** it holds the index, so the command asks `GET /features?date=...` on `--url`
   (default `http://127.0.0.1:8765`, with `PITRAG_TOKEN` as the bearer token if set). The server uses
   Monday-Friday business days and says so in its answer (`"calendar": "business-days"`).
-- **Verification counts** need a research filings index (`--filings`); without one `n_verified_5d` and
-  `n_contradicted_5d` are 0.
+- **Verification counts** need a research filings index (`--filings`, or `pitrag serve --filings`); without
+  one `n_verified_5d` and `n_contradicted_5d` are NaN (null in `/features`, which also answers
+  `"verification": "unavailable"`): nothing was checked, which is not the same as nothing checking out.
 - **Final rows only.** A session whose 17:00 cutoff is after the live index's watermark is refused (the CLI
   exits 1, `/features` answers 422 "not final: cutoff after watermark"): its row could still change. Rows at
   or before the watermark never change as the live index grows. That holds for the live index only: rebuilding
@@ -136,6 +156,7 @@ The response:
 ```json
 {"status": "ok",
  "watermark": "2026-11-30T21:50:00+00:00",
+ "watermark_lag_minutes": 4.2,
  "sources": {"alpaca": {"status": "ok", "last_success": "2026-11-30T21:50:00+00:00", "lag_minutes": 4.2,
                         "last_error": null, "warnings": []},
              "sec":    {"status": "degraded", "last_error": "sec: HTTP 503: request to https://data.sec.gov/... failed",
@@ -146,7 +167,10 @@ The response:
 - A source is `degraded` when its last poll failed, it has never fetched, or its lag is above
   `stale_after_polls × poll_minutes` (30 minutes by default). Then the whole status is `degraded`, and a
   consumer such as AEGIS should block news-dependent decisions.
-- `off` means disabled in `pitrag.yaml` or a secret is missing (`off_reason` says which variable).
+- An enabled source whose secret is missing is also `degraded`, with `off_reason` naming the variable.
+- `off` means disabled in `pitrag.yaml` (`off_reason`: "disabled in settings").
+- `watermark_lag_minutes` is how far the watermark trails now; it grows while any enabled source fails.
+- A failed scheduled poll is also written to the server's log (stderr, logger `pitrag`), secrets masked.
 - `warnings` list items the last fetch skipped (for example one company's filing that failed); they are
   retried on the next poll.
 - `watermark` is the moment up to which the index is complete. A `/retrieve` with a cutoff at or before it
@@ -157,7 +181,9 @@ ledger check. `pitrag verify` (or `GET /ledger/verify`) recomputes the ledger's 
 
 ## Remote access
 
-The default bind is `127.0.0.1`, with no authentication. To serve other machines:
+The default bind is `127.0.0.1`, with no authentication; it answers only requests whose `Host` header is
+`127.0.0.1`, `localhost` or `::1` (any port), so a web page cannot reach it through DNS rebinding. To serve
+other machines:
 
 ```
 set PITRAG_TOKEN=<a long random string>        (PowerShell: $env:PITRAG_TOKEN = "...")

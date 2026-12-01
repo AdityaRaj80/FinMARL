@@ -6,11 +6,12 @@ universe:                          # tickers; optional per-ticker overrides
 sources:
   alpaca: {enabled: true, licence: "non-commercial research", poll_minutes: 10}
   sec:    {enabled: true, licence: "public domain (SEC)",    poll_minutes: 10}
-  rss_businesswire: {enabled: false, licence: "...", url: "..."}
-allowed:                           # explicit [source, provider] pairs; empty means the Retriever refuses to run
-  - [alpaca, benzinga]
+  rss_globenewswire: {enabled: false, licence: "...", url: "..."}   # any other name is an RSS wire
+allowed:                           # [source, provider] pairs cleared for retrieval; nothing else is ever returned.
+  - [alpaca, benzinga]             # Empty (or missing) with a source enabled: serve and ingest refuse to start.
   - [alpaca, fiscal.ai]
   - [sec, sec]
+  # - [rss, rss_globenewswire]     # an RSS wire is ["rss", "<feed name>"], the feed name being its key above
 decision_time: "17:00 America/New_York"
 embed_model: BAAI/bge-base-en-v1.5
 max_cutoff: null                   # policy hook: a date, or a callable injected by the host project
