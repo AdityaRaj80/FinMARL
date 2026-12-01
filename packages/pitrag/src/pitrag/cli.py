@@ -71,15 +71,18 @@ def make_sources(settings: Settings) -> list:
 
 
 class _LazyEmbedder:
-    """The live embedder: loaded on first use, always on CPU (no always-on GPU, spec §5.5)."""
+    """The live embedder: loaded on first use, always on CPU (no always-on GPU, spec §5.5). The poller and
+    query embedding may call it from two threads, so the model is loaded once under a lock."""
 
     def __init__(self, model: str):
-        self.model, self._m = model, None
+        self.model, self._m, self._lock = model, None, threading.Lock()
 
     def encode(self, *a, **kw):
         if self._m is None:
-            from sentence_transformers import SentenceTransformer
-            self._m = SentenceTransformer(self.model, device="cpu")
+            with self._lock:
+                if self._m is None:
+                    from sentence_transformers import SentenceTransformer
+                    self._m = SentenceTransformer(self.model, device="cpu")
         return self._m.encode(*a, **kw)
 
 
@@ -101,7 +104,18 @@ def _http_client():
     return httpx.Client(timeout=30)
 
 
+def _no_allowlist(settings: Settings) -> bool:
+    """True (and says why) when a source is enabled but nothing is allowed: nothing could ever be retrieved."""
+    if any(s.enabled for s in settings.sources) and not settings.allowed:
+        print("no source is allowed: list the cleared [source, provider] pairs under `allowed` in the config, "
+              "e.g. [alpaca, benzinga], [sec, sec], [rss, <feed name>] (see examples/pitrag.yaml)", file=sys.stderr)
+        return True
+    return False
+
+
 def cmd_ingest(args, settings: Settings) -> int:
+    if _no_allowlist(settings):
+        return 2
     p = service.paths(settings.data_dir)
     with service.lock_data_dir(p.root):
         con = _open_live(p)
@@ -173,6 +187,8 @@ def cmd_embed(args, settings: Settings) -> int:
 
 
 def cmd_serve(args, settings: Settings) -> int:
+    if _no_allowlist(settings):
+        return 2
     token = None
     if not service.is_local(args.host):
         token = os.environ.get("PITRAG_TOKEN")
@@ -188,6 +204,7 @@ def cmd_serve(args, settings: Settings) -> int:
     with service.lock_data_dir(p.root):
         con = _open_live(p)
         client = _http_client()
+        app = None
         try:
             registry = load_registry(settings, client)
             embedder = make_embedder(settings)
@@ -195,13 +212,18 @@ def cmd_serve(args, settings: Settings) -> int:
                                   cache_salt=settings.version(), con=con)
             poller = service.Poller(settings, make_sources(settings), RawStore(p.raw), VectorStore(p.root),
                                     embedder, client, registry)
-            app = service.create_app(settings, con, registry, retriever, scheduler=poller, token=token)
+            app = service.create_app(settings, con, registry, retriever, scheduler=poller, token=token,
+                                     trusted_hosts=None if token else service.TRUSTED_HOSTS)
             print(f"pitrag serving {p.live} on {args.host}:{args.port}"
                   + (" (bearer token required)" if token else ""), file=sys.stderr, flush=True)
             uvicorn.run(app, host=args.host, port=args.port, log_level="info")
         finally:
             client.close()
-            con.close()
+            if app is not None:
+                with app.state.lock:  # a request or poll still running finishes before the connection goes
+                    con.close()
+            else:
+                con.close()
     return 0
 
 

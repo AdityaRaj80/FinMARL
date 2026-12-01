@@ -158,7 +158,7 @@ def test_health_never_shows_secrets_or_queries(svc, monkeypatch):
     text = svc.client.get("/health").text
     assert "sk-very-secret-value" not in text and "?key" not in text
     h = json.loads(text)
-    assert h["sources"]["sec"]["status"] == "off" and h["sources"]["alpaca"]["status"] == "degraded"
+    assert h["sources"]["sec"]["status"] == "degraded" and h["sources"]["alpaca"]["status"] == "degraded"
 
 
 def test_scheduler_polls_in_background(tmp_path):
@@ -458,3 +458,139 @@ def test_live_cache_key_holds_the_filings_build(svc, tmp_path):
     import sqlite3
     with sqlite3.connect(svc.paths.cache) as c:
         assert c.execute("select count(*) from results").fetchone()[0] == 2
+
+
+def test_health_enabled_source_without_secret_is_degraded(svc):
+    """I3: an enabled source switched off by a missing secret holds the watermark back: degraded, not off."""
+    svc.app.state.last_poll = {"alpaca": {"new": 0}, "sec": {"off": "SEC_USER_AGENT not set"}}
+    h = svc.client.get("/health").json()
+    sec = h["sources"]["sec"]
+    assert sec["status"] == "degraded" and sec["off_reason"] == "SEC_USER_AGENT not set"
+    assert h["sources"]["rss_wire"]["status"] == "off"  # disabled in settings
+    assert h["sources"]["rss_wire"]["off_reason"] == "disabled in settings"
+    assert h["status"] == "degraded"
+    assert h["watermark_lag_minutes"] == 5.0
+    svc.now = T0 + pd.Timedelta(hours=2)
+    assert svc.client.get("/health").json()["watermark_lag_minutes"] == 120.0
+
+
+def test_health_answers_while_poll_embeds(tmp_path):
+    """I5: embedding new chunks runs outside the connection lock."""
+    import threading
+    s = Svc(tmp_path)
+    try:
+        entered, release = threading.Event(), threading.Event()
+
+        class Blocking(StubEmbedder):
+            def encode(self, text, normalize_embeddings=True, **kw):
+                if isinstance(text, (list, tuple)) and text:
+                    entered.set()
+                    release.wait(30)
+                return super().encode(text, normalize_embeddings, **kw)
+
+        alpaca = FakeSource("alpaca", [[rec("alp:2", T0, "Apple cuts prices", body="Apple cut iPhone prices.")]])
+        poller = service.Poller(s.settings, [alpaca, FakeSource("sec", [[]])], s.store, s.vstore, Blocking(),
+                                client=None, registry=REGISTRY, clock=lambda: T0 + pd.Timedelta(minutes=10))
+        t = threading.Thread(target=service.run_poll, args=(s.app, poller))
+        t.start()
+        got = {}
+        try:
+            assert entered.wait(10)
+            h = threading.Thread(target=lambda: got.update(r=s.client.get("/health")))
+            h.start()
+            h.join(5)
+            assert not h.is_alive(), "/health waited for the embedding"
+            assert got["r"].status_code == 200
+        finally:
+            release.set()
+            t.join(30)
+        assert s.app.state.last_poll["alpaca"] == {"new": 1}
+        assert s.client.get("/health").json()["counts"]["docs"] == 2
+    finally:
+        s.con.close()
+
+
+def test_scheduler_logs_and_keeps_polling(svc, caplog, monkeypatch):
+    """M1: a failed poll is logged (scrubbed) on the "pitrag" logger and the thread polls on."""
+    import logging
+    import threading
+    import time
+    monkeypatch.setenv("APCA_API_SECRET_KEY", "sk-very-secret-value")
+    calls = []
+
+    class Flaky:
+        sources, interval_minutes = [], 0.0005
+
+        def run_once(self, con, lock):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("GET https://x.example/news?key=sk-very-secret-value failed")
+            return {}
+
+        def warnings(self):
+            return {}
+
+    stop = threading.Event()
+    with caplog.at_level(logging.ERROR, logger="pitrag"):
+        th = threading.Thread(target=service._schedule, args=(svc.app, Flaky(), stop))
+        th.start()
+        end = time.time() + 10
+        while len(calls) < 3 and time.time() < end:
+            time.sleep(0.01)
+        stop.set()
+        th.join(5)
+    assert len(calls) >= 3 and not th.is_alive()
+    logged = [r for r in caplog.records if r.name == "pitrag"]
+    assert logged and "RuntimeError" in logged[0].getMessage()
+    assert "sk-very-secret-value" not in caplog.text and "?key" not in caplog.text
+
+
+def test_ledger_status_waits_for_the_ledger_lock(tmp_path):
+    """M2: the ledger is read under its lock, so an append in progress never reads as a broken chain."""
+    import threading
+    from pitrag.evidence import Ledger, _exclusive
+    led = Ledger(tmp_path / "ledger.jsonl")
+    led.append({"a": 1})
+    got = {}
+    with _exclusive(led.lock):
+        t = threading.Thread(target=lambda: got.update(st=service.ledger_status(led.path)))
+        t.start()
+        t.join(0.3)
+        assert t.is_alive()
+    t.join(5)
+    assert got["st"] == {"ok": True, "records": 1}
+
+
+def test_local_bind_checks_the_host_header(tmp_path, monkeypatch):
+    """M7: without a token, a local bind answers only local Host headers (DNS rebinding)."""
+    cfg = write_config(tmp_path)
+    monkeypatch.delenv("PITRAG_TOKEN", raising=False)
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    seen = {}
+
+    def fake_run(app, host, port, **kw):
+        c = TestClient(app)
+        for h in ("evil.example", "127.0.0.1:8765", "localhost", "[::1]:8765"):
+            seen[h] = c.get("/health", headers={"host": h}).status_code
+        seen["default"] = c.get("/health").status_code
+
+    monkeypatch.setattr("uvicorn.run", fake_run)
+    assert cli.main(["serve", "--config", str(cfg)]) == 0
+    assert seen == {"evil.example": 400, "127.0.0.1:8765": 200, "localhost": 200, "[::1]:8765": 200,
+                    "default": 200}
+
+
+def test_serve_and_ingest_refuse_an_empty_allowlist(tmp_path, monkeypatch, capsys):
+    """I9: with a source enabled and nothing allowed, nothing could ever be retrieved: refuse to start."""
+    cfg = tmp_path / "pitrag.yaml"
+    cfg.write_text(f"data_dir: {(tmp_path / 'data').as_posix()}\nuniverse: [AAPL]\n"
+                   "sources:\n  alpaca: {enabled: true, licence: test}\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    monkeypatch.setattr(cli, "make_sources", lambda settings: [FakeSource("alpaca", [[]])])
+    ran = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: ran.append(kw))
+    assert cli.main(["serve", "--config", str(cfg)]) == 2
+    assert "allowed" in capsys.readouterr().err and ran == []
+    assert cli.main(["ingest", "--once", "--config", str(cfg)]) == 2
+    assert "allowed" in capsys.readouterr().err
+    assert not (tmp_path / "data" / "live.duckdb").exists()

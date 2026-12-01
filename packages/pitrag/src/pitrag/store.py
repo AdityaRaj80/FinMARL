@@ -147,23 +147,27 @@ class RawStore:
                     members.setdefault(d["batch_id"], []).append(d["id"])
         return {b: list(dict.fromkeys(ids)) for b, ids in members.items()}
 
-    def pending_batches(self) -> list[dict]:
-        """Begun and not committed, each with the ids of the records already stored under it."""
+    def pending_batches(self, with_ids: bool = False) -> list[dict]:
+        """Begun and not committed, with `added`. Only batches.jsonl is read; `with_ids` also gives each the ids
+        of the records already stored under it, which reads every record file."""
         begun, committed, added = self._states()
         done = {c["batch_id"] for c in committed}
-        members = self._members()
-        return [{**d, "ids": members.get(b, []), "added": b in added} for b, d in begun.items() if b not in done]
+        members = self._members() if with_ids else None
+        return [{**d, "added": b in added, **({"ids": members.get(b, [])} if with_ids else {})}
+                for b, d in begun.items() if b not in done]
 
-    def batches(self) -> Iterator[dict]:
-        """Committed batches in commit order, each with the ids of the records added under it, `seq` (its
-        position in the order batches were begun) and `added` (add() completed: the fetch fully stored)."""
+    def batches(self, with_ids: bool = False) -> Iterator[dict]:
+        """Committed batches in commit order, each with `seq` (its position in the order batches were begun)
+        and `added` (add() completed: the fetch fully stored). Only batches.jsonl is read; `with_ids` also
+        gives each the ids of the records added under it, which reads every record file."""
         begun, committed, added = self._states()
-        members = self._members()
+        members = self._members() if with_ids else None
         seq = {b: i for i, b in enumerate(begun)}
         for c in committed:
             b = begun[c["batch_id"]]
-            yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "ids": members.get(b["batch_id"], []),
-                   "seq": seq[b["batch_id"]], "added": b["batch_id"] in added}
+            yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "seq": seq[b["batch_id"]],
+                   "added": b["batch_id"] in added,
+                   **({"ids": members.get(b["batch_id"], [])} if with_ids else {})}
 
     def records_by_batch(self) -> dict[str, list[Record]]:
         """Every stored record grouped by the batch that added it, from one read of the store. Within a batch,

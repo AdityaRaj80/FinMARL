@@ -137,6 +137,14 @@ def _vectors(docs: pd.DataFrame, vstore: VectorStore, embedder) -> dict[str, np.
     return have
 
 
+def embed_ahead(records: list[Record], registry: Registry, vstore: VectorStore, embedder) -> None:
+    """Embed and store every chunk text of `records` that has no stored vector yet. Vectors are keyed by text
+    hash, so this can run before poll(), outside any lock around the index connection: poll() then finds
+    them stored and only appends (service.Poller does this)."""
+    if records:
+        _vectors(to_frames(records, registry)[0], vstore, embedder)
+
+
 def _apply(con, vstore: VectorStore, records: list[Record], registry: Registry, embedder,
            indexed_at: pd.Timestamp) -> pd.Timestamp:
     """Append a batch's records to the live index; return the indexed_at its commit records.

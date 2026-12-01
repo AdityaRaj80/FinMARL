@@ -159,9 +159,18 @@ class Ledger:
                     seq += 1
 
 
-def verify_ledger(path: Path) -> bool:
+def read_ledger(path: Path) -> str:
+    """The ledger's text, read under the lock appends take, so a record being written is never half read."""
+    path = Path(path)
+    with _exclusive(path.with_name(path.name + ".lock")):
+        return path.read_text(encoding="utf-8")
+
+
+def verify_ledger(path: Path, text: str | None = None) -> bool:
+    """Whether the hash chain holds; `text`, when given, is the ledger's content (see read_ledger)."""
     prev = "0" * 64
-    for i, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines()):
+    text = Path(path).read_text(encoding="utf-8") if text is None else text
+    for i, line in enumerate(text.splitlines()):
         rec = json.loads(line)
         h = rec.pop("hash")
         if rec["seq"] != i or rec["prev"] != prev or Ledger._hash(rec) != h:
