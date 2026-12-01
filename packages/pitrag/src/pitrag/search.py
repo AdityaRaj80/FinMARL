@@ -75,6 +75,8 @@ class Retriever:
         if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
             raise ValueError("allowed sources must be given (H10)")
         allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
+        if any('|' in part for a in allowed for part in a):
+            raise ValueError("'|' is not allowed in a source or provider name")
         self.sources = list(dict.fromkeys(a[0] for a in allowed))  # every source named by some pair
         self.any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
         self.pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs

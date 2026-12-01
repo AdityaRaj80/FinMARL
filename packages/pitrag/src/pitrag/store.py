@@ -21,8 +21,23 @@ import pyarrow.parquet as pq
 from .records import Record, from_json, to_json
 
 
+def _drop_torn_tail(path: Path) -> None:
+    """A crash can leave a last line with no newline. Cut it, so the next append cannot merge into it."""
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    with open(path, "r+b") as f:
+        f.seek(-1, os.SEEK_END)
+        if f.read(1) == b"\n":
+            return
+        data = path.read_bytes()
+        f.truncate(data.rfind(b"\n") + 1)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def _append(path: Path, lines: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    _drop_torn_tail(path)
     with open(path, "ab") as f:
         f.write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines).encode("utf-8"))
         f.flush()
@@ -42,86 +57,104 @@ def _iso(t) -> str:
 
 
 class RawStore:
+    """Every stored record belongs to exactly one batch (add() requires an open one). A duplicate dropped by
+    add() is not a member of the batch that re-fetched it; it stays a member of the batch that first stored it."""
+
     def __init__(self, root: Path):
         self.root = Path(root)
         self.log = self.root / "batches.jsonl"
-        self._latest: dict[str, tuple[int, str | None]] = {}  # id -> (latest version, its updated_utc)
-        self._where: dict[str, list[Path]] = {}
-        self._open: dict[str, str] = {}  # source -> open batch id (this process)
+        self._latest: dict[tuple[str, str], tuple[int, str | None]] = {}  # (source, id) -> (version, updated_utc)
+        self._where: dict[tuple[str, str], list[Path]] = {}
+        self._sources: dict[str, set[str]] = {}  # id -> sources holding it
         if self.root.exists():
             for path in sorted(self.root.glob("*/*.jsonl")):
                 for d in _read(path):
-                    self._note(d["id"], d["version"], d.get("updated_utc"), path)
+                    self._note(d["source"], d["id"], d["version"], d.get("updated_utc"), path)
 
-    def _note(self, rid, version, updated, path) -> None:
-        if rid not in self._latest or version > self._latest[rid][0]:
-            self._latest[rid] = (version, updated)
-        paths = self._where.setdefault(rid, [])
+    def _note(self, source, rid, version, updated, path) -> None:
+        key = (source, rid)
+        if key not in self._latest or version > self._latest[key][0]:
+            self._latest[key] = (version, updated)
+        paths = self._where.setdefault(key, [])
         if path not in paths:
             paths.append(path)
+        self._sources.setdefault(rid, set()).add(source)
 
-    def add(self, records: Iterable[Record]) -> list[Record]:
-        """Store records not seen before; a known id gets a new version only when updated_utc differs."""
-        new, out = [], {}
+    def add(self, records: Iterable[Record], batch_id: str) -> list[Record]:
+        """Store records not seen before, tagged with `batch_id` (begun, not committed, else ValueError).
+        A known (source, id) gets a new version only when updated_utc differs from its latest version's."""
+        begun, committed = self._states()
+        if batch_id not in begun or any(c["batch_id"] == batch_id for c in committed):
+            raise ValueError(f"batch {batch_id!r} is not open")
+        new, out, seen = [], {}, {}
         for r in records:
             d = to_json(r)
-            known = self._latest.get(r.id)
+            key = (r.source, r.id)
+            known = seen.get(key) or self._latest.get(key)
             if known is not None and known[1] == d["updated_utc"]:
                 continue  # same stamp as the latest version: a duplicate
             d["version"] = 1 if known is None else known[0] + 1
-            if r.source in self._open:
-                d["batch_id"] = self._open[r.source]
+            d["batch_id"] = batch_id
             day = pd.Timestamp(r.fetched_at_utc).tz_convert("UTC").strftime("%Y-%m-%d")
             path = self.root / r.source / f"{day}.jsonl"
             out.setdefault(path, []).append(d)
-            self._note(r.id, d["version"], d["updated_utc"], path)
-            new.append(from_json(d))
+            seen[key] = (d["version"], d["updated_utc"])
+            new.append((path, d))
         for path, lines in out.items():
-            _append(path, lines)
-        return new
+            _append(path, lines)  # the index changes only once the lines are on disk
+        for path, d in new:
+            self._note(d["source"], d["id"], d["version"], d["updated_utc"], path)
+        return [from_json(d) for _, d in new]
 
     def records(self, ids: Iterable[str]) -> list[Record]:
         want = set(ids)
-        paths = {p for i in want for p in self._where.get(i, [])}
+        paths = {p for i in want for s in self._sources.get(i, ()) for p in self._where[(s, i)]}
         got = [from_json(d) for p in sorted(paths) for d in _read(p) if d["id"] in want]
-        return sorted(got, key=lambda r: (r.id, r.version))
+        return sorted(got, key=lambda r: (r.id, r.source, r.version))
 
     def begin_batch(self, source: str, fetched_at) -> str:
         bid = uuid.uuid4().hex
         _append(self.log, [{"batch_id": bid, "source": source, "fetched_at": _iso(fetched_at), "state": "begun"}])
-        self._open[source] = bid
         return bid
 
     def commit_batch(self, batch_id: str, indexed_at) -> None:
+        begun, committed = self._states()
+        if batch_id not in begun or any(c["batch_id"] == batch_id for c in committed):
+            raise ValueError(f"batch {batch_id!r} is unknown or already committed")
         _append(self.log, [{"batch_id": batch_id, "state": "committed", "indexed_at": _iso(indexed_at)}])
-        self._open = {s: b for s, b in self._open.items() if b != batch_id}
 
     def _states(self) -> tuple[dict[str, dict], list[dict]]:
-        begun, committed = {}, []
+        begun, committed, done = {}, [], set()
         for d in _read(self.log):
             if d["state"] == "begun":
                 begun[d["batch_id"]] = d
-            elif d["batch_id"] in begun:
+            elif d["batch_id"] in begun and d["batch_id"] not in done:  # only the first commit counts
+                done.add(d["batch_id"])
                 committed.append(d)
         return begun, committed
 
-    def pending_batches(self) -> list[dict]:
-        begun, committed = self._states()
-        done = {c["batch_id"] for c in committed}
-        return [d for b, d in begun.items() if b not in done]
-
-    def batches(self) -> Iterator[dict]:
-        """Committed batches in commit order, each with the ids of the records added under it."""
-        begun, committed = self._states()
+    def _members(self) -> dict[str, list[str]]:
         members: dict[str, list[str]] = {}
         for path in sorted(self.root.glob("*/*.jsonl")):
             for d in _read(path):
                 if d.get("batch_id"):
                     members.setdefault(d["batch_id"], []).append(d["id"])
+        return {b: list(dict.fromkeys(ids)) for b, ids in members.items()}
+
+    def pending_batches(self) -> list[dict]:
+        """Begun and not committed, each with the ids of the records already stored under it."""
+        begun, committed = self._states()
+        done = {c["batch_id"] for c in committed}
+        members = self._members()
+        return [{**d, "ids": members.get(b, [])} for b, d in begun.items() if b not in done]
+
+    def batches(self) -> Iterator[dict]:
+        """Committed batches in commit order, each with the ids of the records added under it."""
+        begun, committed = self._states()
+        members = self._members()
         for c in committed:
             b = begun[c["batch_id"]]
-            yield {**b, "state": "committed", "indexed_at": c["indexed_at"],
-                   "ids": list(dict.fromkeys(members.get(b["batch_id"], [])))}
+            yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "ids": members.get(b["batch_id"], [])}
 
 
 class VectorStore:
