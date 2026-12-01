@@ -153,8 +153,8 @@ def cmd_backfill(args, settings: Settings) -> int:
             print(f"unknown source {args.source!r}; configured: {sorted(sources)}", file=sys.stderr)
             return 2
         registry = load_registry(settings)
-        until = pd.Timestamp(args.until, tz="UTC") if args.until else pd.Timestamp.now(tz="UTC")
-        out = pipeline.backfill(settings, sources[args.source], pd.Timestamp(args.since, tz="UTC"), until,
+        until = index.utc(args.until) if args.until else pd.Timestamp.now(tz="UTC")
+        out = pipeline.backfill(settings, sources[args.source], index.utc(args.since), until,
                                 p.research_raw, p.research, registry)
         print(json.dumps(out, sort_keys=True))
     if args.rebuild:  # the live index again from the raw store (spec §5.3, test T4)

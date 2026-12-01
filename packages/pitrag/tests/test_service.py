@@ -627,3 +627,23 @@ def test_serve_filings_feeds_retrieval_and_features(tmp_path, monkeypatch, capsy
     assert seen == {"filings": None, "verification": "unavailable", "n_verified_5d": None}
     assert cli.main(["serve", "--filings", str(tmp_path / "missing.duckdb"), "--config", str(cfg)]) == 2
     assert "missing.duckdb" in capsys.readouterr().err
+
+
+def test_cli_backfill_takes_offset_dates(tmp_path, monkeypatch, capsys):
+    """M4: --from / --to accept dates and times with an explicit offset (parsed with index.utc)."""
+    cfg = write_config(tmp_path, enabled=True)
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    seen = {}
+
+    def fake_backfill(settings, source, since, until, *a, **kw):
+        seen.update(since=since, until=until)
+        return {"new": 0}
+
+    monkeypatch.setattr(pipeline, "backfill", fake_backfill)
+    monkeypatch.setattr(cli, "make_sources", lambda settings: [FakeSource("alpaca", [])])
+    assert cli.main(["backfill", "--source", "alpaca", "--from", "2018-01-01T00:00+05:00",
+                     "--to", "2018-02-01T00:00:00Z", "--config", str(cfg)]) == 0, capsys.readouterr().err
+    assert seen == {"since": pd.Timestamp("2017-12-31 19:00", tz="UTC"),
+                    "until": pd.Timestamp("2018-02-01", tz="UTC")}
+    assert cli.main(["backfill", "--source", "alpaca", "--from", "2018-01-01", "--config", str(cfg)]) == 0
+    assert seen["since"] == pd.Timestamp("2018-01-01", tz="UTC") and str(seen["until"].tz) == "UTC"
