@@ -77,7 +77,7 @@ The owner wants it to:
   - every source must declare its licence in configuration;
   - only allowlisted sources are retrievable (rule H10).
 - The existing hard rules H1–H10 in `docs/RAG.md` §2 carry over unchanged in meaning.
-- The GitHub repo has no licence yet. A licence for the package is the owner's decision; see §10.
+- The package is licensed Apache-2.0 (owner's decision, §10). The rest of the repo has no licence yet.
 
 ## 4. Approaches considered
 
@@ -345,8 +345,10 @@ step, with its own protocol committed first.
 
 ## 10. Decisions still needed from the owner
 
-- **Licence for `pitrag`.** A permissive licence (MIT or Apache-2.0) is needed before reuse outside this repo,
-  including any employer use. Until then the package is "all rights reserved" by default.
+- **Licence for `pitrag`: decided 2026-12-01, Apache-2.0.** The package ships its own
+  `packages/pitrag/LICENSE` (Apache-2.0 text) and declares `license = "Apache-2.0"` in its `pyproject.toml`,
+  added in delivery step 2. This covers the package code only. The rest of the FinMARL repo stays unlicensed
+  until decided separately, and no data or model weights are covered.
 - **Whether Alpaca's current news provider (fiscal.ai, since November 2026) is cleared for this use.** If it
   is, it is added to `DATA_RIGHTS.md` and the allowlist. If not, the L0 live run's news comes only from SEC
   filings and the RSS wire, which weakens the test of the news path.
