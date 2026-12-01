@@ -285,10 +285,14 @@ def recover(store: RawStore, vstore: VectorStore, con, registry: Registry, embed
 def rebuild(settings: Settings, store: RawStore, vstore: VectorStore, db: Path, registry: Registry) -> None:
     """A fresh live index at `db` from the raw store: every committed batch appended with its recorded
     indexed_at, in the order they were appended live (indexed_at, then the order begun), with stored
-    vectors only, then the watermark the live index would hold. `db` must not exist yet (test T4)."""
+    vectors only, then the watermark the live index would hold. `db` must not exist yet (test T4), nor its
+    write-ahead log `<db>.wal`: DuckDB would replay a stale one into the fresh index."""
     db = Path(db)
     if db.exists():
         raise FileExistsError(f"{db} exists: rebuild writes a fresh index only")
+    wal = db.with_name(db.name + ".wal")
+    if wal.exists():
+        raise FileExistsError(f"{wal} exists: a stale wal would replay into the fresh index; remove it first")
     create_live(db)
     con = index.connect(db)
     try:

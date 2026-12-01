@@ -124,6 +124,10 @@ def cmd_ingest(args, settings: Settings) -> int:
             con.close()
 
 
+def _wal(db: Path) -> Path:
+    return db.with_name(db.name + ".wal")
+
+
 def cmd_backfill(args, settings: Settings) -> int:
     p = service.paths(settings.data_dir)
     if not args.rebuild and not (args.source and args.since):
@@ -142,13 +146,20 @@ def cmd_backfill(args, settings: Settings) -> int:
     if args.rebuild:  # the live index again from the raw store (spec §5.3, test T4)
         registry = load_registry(settings)
         with service.lock_data_dir(p.root):
-            fresh = p.live.with_name("live.rebuild.duckdb")
-            fresh.unlink(missing_ok=True)
+            fresh, bak = p.live.with_name("live.rebuild.duckdb"), p.live.with_name("live.duckdb.bak")
+            for f in (fresh, _wal(fresh)):  # a crashed earlier rebuild: its WAL would replay into the new one
+                f.unlink(missing_ok=True)
             pipeline.rebuild(settings, RawStore(p.raw), VectorStore(p.root), fresh, registry)
+            # DuckDB replays <db>.wal into whatever file is at <db>: each index moves with its own WAL
+            _wal(bak).unlink(missing_ok=True)
             if p.live.exists():
-                os.replace(p.live, p.live.with_name("live.duckdb.bak"))
+                os.replace(p.live, bak)
+            if _wal(p.live).exists():
+                os.replace(_wal(p.live), _wal(bak))
             os.replace(fresh, p.live)
-        print(f"rebuilt {p.live} from {p.raw} (previous index kept as live.duckdb.bak)")
+            if _wal(fresh).exists():
+                os.replace(_wal(fresh), _wal(p.live))
+        print(f"rebuilt {p.live} from {p.raw} (previous index kept as live.duckdb.bak, with its .wal if any)")
     return 0
 
 

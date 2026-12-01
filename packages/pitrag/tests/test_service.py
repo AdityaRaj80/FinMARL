@@ -373,3 +373,75 @@ def test_cli_features(tmp_path, monkeypatch, capsys):
         assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--config", str(cfg)]) == 1
     err = capsys.readouterr().err.strip()
     assert len(err.splitlines()) == 1 and "422" in err
+
+
+# -- final review fix wave --
+
+_STALE_WAL = """import duckdb, os, sys
+con = duckdb.connect(sys.argv[1])
+con.execute("pragma disable_checkpoint_on_shutdown")
+con.execute("set checkpoint_threshold='10GB'")
+con.execute("checkpoint")
+con.execute("create table junk as select 1 as x")
+con.execute("insert into junk values (2), (3)")
+os._exit(0)
+"""
+
+
+def _leave_wal(tmp_path, db):
+    """A process that dies without a checkpoint, leaving db's WAL behind (as a crashed server would)."""
+    import subprocess
+    import sys
+    script = tmp_path / "stale_wal.py"
+    script.write_text(_STALE_WAL, encoding="utf-8")
+    subprocess.run([sys.executable, str(script), str(db)], check=True)
+    assert db.with_name(db.name + ".wal").exists()
+
+
+def _tables(con):
+    return sorted(r[0] for r in con.execute("select table_name from information_schema.tables").fetchall())
+
+
+def test_cli_rebuild_ignores_stale_wal(tmp_path, monkeypatch, capsys):
+    """C1: a stale live.duckdb.wal (and live.rebuild.duckdb.wal) never replays into the rebuilt index."""
+    cfg = write_config(tmp_path, enabled=True)
+    data = tmp_path / "data"
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    monkeypatch.setattr(cli, "make_embedder", lambda settings: StubEmbedder())
+    monkeypatch.setattr(cli, "make_sources", lambda settings: [
+        FakeSource("alpaca", [[rec("alp:9", "2026-11-30 12:00Z", "Apple opens a store")]])])
+    assert cli.main(["ingest", "--once", "--config", str(cfg)]) == 0
+    live = data / "live.duckdb"
+    _leave_wal(tmp_path, live)
+    stale = data / "live.rebuild.duckdb"
+    _leave_wal(tmp_path, stale)
+    stale.unlink()  # only its WAL is left
+    capsys.readouterr()
+    assert cli.main(["backfill", "--rebuild", "--config", str(cfg)]) == 0, capsys.readouterr().err
+    clean = tmp_path / "clean.duckdb"
+    from pitrag.config import load_settings
+    pipeline.rebuild(load_settings(cfg), RawStore(data / "raw"), VectorStore(data), clean, REGISTRY)
+    a, b = index.connect(live, read_only=True), index.connect(clean, read_only=True)
+    try:
+        assert "junk" not in _tables(a) and _tables(a) == _tables(b)
+        for t in ("docs", "doc_tickers", "chunks", "postings", "vectors"):
+            q = f"select * from {t} order by all"
+            assert a.execute(q).fetchall() == b.execute(q).fetchall(), t
+        assert index.watermark(a) == index.watermark(b)
+    finally:
+        a.close()
+        b.close()
+    assert not (data / "live.rebuild.duckdb.wal").exists() and not (data / "live.rebuild.duckdb").exists()
+    bak = index.connect(data / "live.duckdb.bak", read_only=True)  # the old index keeps its own WAL
+    try:
+        assert "junk" in _tables(bak)
+    finally:
+        bak.close()
+
+
+def test_rebuild_refuses_a_target_with_a_wal(tmp_path):
+    db = tmp_path / "fresh.duckdb"
+    db.with_name("fresh.duckdb.wal").write_bytes(b"stale")
+    s = settings(tmp_path)
+    with pytest.raises(FileExistsError, match="wal"):
+        pipeline.rebuild(s, RawStore(tmp_path / "raw"), VectorStore(tmp_path), db, REGISTRY)
