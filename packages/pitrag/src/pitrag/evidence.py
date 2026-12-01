@@ -10,17 +10,18 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from pitrag.finance.numbers import METRICS
+TOL = 0.02
+NUMBER_IN_CLAIM = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 
-NUMBER_IN_CLAIM = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")  # same pattern as pitrag.finance.numbers
 
-
-def close(a: float, b: float, tol: float = 0.02) -> bool:
+def close(a: float, b: float, tol: float = TOL) -> bool:
     return abs(a - b) <= tol * max(abs(a), abs(b), 1e-9)
 
 
 def flag_conflicts(items: list[dict]) -> None:
     """Reported (non-estimate) values of one ticker, metric and unit that disagree beyond the 2% tolerance."""
+    from pitrag.finance.numbers import METRICS  # the one core -> finance import; deferred to avoid a cycle
+
     seen = {}
     for it in items:
         for n in it["numbers"]:

@@ -95,3 +95,22 @@ def test_ledger_extend_chains_and_close_tolerance(tmp_path):
     led.extend([{"a": 2}, {"a": 3}])
     assert verify_ledger(tmp_path / "l.jsonl")
     assert close(1.00, 1.01) and not close(1.00, 1.10)
+
+
+def test_flag_conflicts_flags_reported_not_estimates():
+    from pitrag.evidence import flag_conflicts
+    a = {"chunk_id": "a", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps", "value": 1.20, "unit": ""}]}
+    b = {"chunk_id": "b", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps", "value": 1.50, "unit": ""}]}
+    e = {"chunk_id": "e", "ticker": "AAPL", "conflicts": [], "numbers": [{"metric": "eps_estimate", "value": 9.0, "unit": ""}]}
+    flag_conflicts([a, b, e])
+    assert a["conflicts"] == [] and e["conflicts"] == []
+    assert [c["other_chunk_id"] for c in b["conflicts"]] == ["a"]
+
+
+def test_confidence_zero_for_injection_and_verified_bonus():
+    from pitrag.evidence import confidence
+    flags = {"suspicious_instruction": False, "hindsight": False, "template": False, "edited": False}
+    base = {"source_class": "wire", "cluster_size": 1, "conflicts": [], "flags": flags}
+    assert confidence({**base, "flags": {**flags, "suspicious_instruction": True}}) == 0.0
+    assert (confidence({**base, "verification": {"status": "verified"}})
+            > confidence({**base, "verification": {"status": "not_checked"}}))

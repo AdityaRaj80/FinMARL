@@ -3,6 +3,8 @@
 This is the finance layer: the generic evidence core only imports METRICS from here."""
 import re
 
+from pitrag.evidence import NUMBER_IN_CLAIM, TOL  # noqa: F401  (owned by the core; re-exported here)
+
 # "$(5.26)" is negative; "Q2" and "FY18" are not numbers; "$2.10 beat" is not billions
 _NUM = (r"(?P<neg>\$\s?\(|\(\$|-\$?)?\$?\s?(?<![\w.])(?P<v>\d+(?:,\d{3})*(?:\.\d+)?)\)?"
         r"\s?(?P<u>billion|million|bn|mn|b|m|%|percent|cents?)?(?![a-z\d])")
@@ -31,8 +33,6 @@ NOT_EPS = re.compile(r"dividend|distribution|book value|ffo|offering|price|trad(
                      r"target|buyback|repurchase", re.I)  # other per-share amounts
 EARNINGS_WORD = re.compile(r"earn|eps|profit|income", re.I)
 MAX_NUMBERS = 6  # a sentence with more figures is a table (past quarters, estimates side by side)
-TOL = 0.02
-NUMBER_IN_CLAIM = re.compile(r"-?\d+(?:,\d{3})*(?:\.\d+)?")
 _ABBREV = r"(?<!\bvs\.)(?<!\bInc\.)(?<!\bCo\.)(?<!\bEst\.)(?<!Corp\.)(?<!\bU\.S\.)"
 
 
