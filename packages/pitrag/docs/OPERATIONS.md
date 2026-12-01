@@ -47,6 +47,8 @@ pitrag backfill --rebuild --config pitrag.yaml                         # live in
 pitrag embed   --config pitrag.yaml                                    # finish embedding research.duckdb
 pitrag status  --config pitrag.yaml                                    # health while no server runs
 pitrag verify  --config pitrag.yaml                                    # check the ledger chain
+pitrag features --date today|YYYY-MM-DD [--from DATE] [--tickers A,B] [--sessions cal.txt]
+               [--filings filings.duckdb] [--out f.parquet|f.csv] --config pitrag.yaml   # daily features
 ```
 
 `pitrag serve` polls every source itself, every `min(poll_minutes)` minutes, on CPU. Do not schedule
@@ -83,6 +85,37 @@ schtasks /Create /TN "pitrag serve" /SC ONLOGON /RL LIMITED /F ^
 
 `@reboot` runs when cron starts. To have it at login instead, start the same command from your login shell
 profile or a `systemd --user` unit. A second start is harmless: it exits with `index locked by PID <n>`.
+
+## Daily features at 17:15 New York
+
+`pitrag features` writes one row per (session, ticker) for forecasting models, computed only from what was
+available at that session's 17:00 New York cutoff (spec §5.6): `n_1d`, `n_5d`, `burst_z`, `filing_today`,
+`days_since_earnings_filing`, `n_verified_5d`, `n_contradicted_5d`, `share_flagged_5d` and
+`settings_version`. The default output is `data_dir/features/<date>.parquet`. Run it at 17:15 New York, after
+the 17:00 cutoff and the next poll, on trading days:
+
+```bat
+schtasks /Create /TN "pitrag features" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 17:15 /RL LIMITED /F ^
+  /TR "cmd /c cd /d D:\pitrag && pitrag features --date today --config D:\pitrag\pitrag.yaml >> D:\pitrag-data\features.log 2>&1"
+```
+
+`/ST` is the machine's local time: on a machine outside New York time, use the local time of 17:15 New York.
+
+```cron
+CRON_TZ=America/New_York
+15 17 * * 1-5  . $HOME/.pitrag.env && cd $HOME/pitrag && pitrag features --date today --config pitrag.yaml >> $HOME/pitrag-data/features.log 2>&1
+```
+
+- **Calendar.** pitrag has no exchange calendar. Without `--sessions`, sessions are Monday-Friday business
+  days, so an exchange holiday gets a row (and is counted as a session in the windows). Pass `--sessions`
+  with one `YYYY-MM-DD` per line from your exchange calendar to avoid that; a date that is not in it exits 2.
+- **History.** Each row needs the 64 sessions before it (63 for `burst_z`, plus one), which the command
+  takes from the calendar; rows without that history hold NaN where a window is incomplete.
+- **While the server runs** it holds the index, so the command asks `GET /features?date=...` on `--url`
+  (default `http://127.0.0.1:8765`, with `PITRAG_TOKEN` as the bearer token if set). The server uses
+  Monday-Friday business days and says so in its answer (`"calendar": "business-days"`).
+- **Verification counts** need a research filings index (`--filings`); without one `n_verified_5d` and
+  `n_contradicted_5d` are 0.
 
 ## Checking health
 

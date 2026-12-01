@@ -1,9 +1,10 @@
-"""The `pitrag` command (spec §5.5): ingest, backfill, embed, serve, status, verify.
+"""The `pitrag` command (spec §5.5): ingest, backfill, embed, serve, status, verify, features.
 
 Every subcommand takes --config (default pitrag.yaml). Secrets come only from the environment. Files live
 under settings.data_dir (see service.Paths). `serve`, `ingest` and `backfill --rebuild` write the live index,
 so each holds data_dir/serve.lock: while a server runs it does the polling itself, and a second writer is
-refused at once.
+refused at once. `features` reads the live index itself, or asks the running server's GET /features while a
+server holds the lock.
 
 main(argv) returns the exit code: 0 success, 1 a failure (a source error, a lock held, a broken ledger),
 2 a usage error.
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import index, pipeline, service
+from . import features, index, pipeline, service
 from .config import Disabled, Settings, load_settings
 from .entities import Registry, fetch_company_tickers, fetch_sic, normalise
 from .store import RawStore, VectorStore
@@ -219,6 +220,87 @@ def cmd_verify(args, settings: Settings) -> int:
     return 0 if st["ok"] else 1
 
 
+def server_features(url: str, day: str, tickers: str | None, token: str | None) -> list[dict]:
+    """One session's rows from a running server's GET /features."""
+    import httpx
+
+    params = {"date": day, **({"tickers": tickers} if tickers else {})}
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    r = httpx.get(f"{url.rstrip('/')}/features", params=params, headers=headers, timeout=300)
+    if r.status_code != 200:
+        raise RuntimeError(f"server answered {r.status_code} for /features?date={day}")
+    return r.json()["rows"]
+
+
+def _session_list(args) -> pd.DatetimeIndex:
+    """The sessions up to --date: from --sessions (one YYYY-MM-DD per line) or Monday-Friday business days."""
+    end = service.parse_date(args.date)
+    start = service.parse_date(args.since) if args.since else end
+    if start > end:
+        raise ValueError("--from is after --date")
+    lo = start - pd.Timedelta(days=service.CALENDAR_DAYS)
+    if args.sessions:
+        lines = [x.strip() for x in Path(args.sessions).read_text(encoding="utf-8").splitlines() if x.strip()]
+        days = pd.DatetimeIndex(sorted({service.parse_date(x) for x in lines}))
+        days = days[(days >= lo) & (days <= end)]
+    else:
+        days = service.business_days(lo, end)
+    if end not in days:
+        raise ValueError(f"{end.date()} is not a session in the calendar")
+    first = max(0, int(days.searchsorted(start)) - features.HISTORY)
+    return days[first:]
+
+
+def cmd_features(args, settings: Settings) -> int:
+    """Daily features (features.daily) for the sessions from --from (default --date) to --date, written to
+    --out (.parquet or .csv; default data_dir/features/<date>.parquet). While a server holds the index, the
+    rows come from its GET /features (its calendar and filings, one session per request)."""
+    p = service.paths(settings.data_dir)
+    if args.date == "today":
+        args.date = pd.Timestamp.now(tz=settings.decision_time.split()[-1]).strftime("%Y-%m-%d")
+    try:
+        days = _session_list(args)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+    start = service.parse_date(args.since) if args.since else days[-1]
+    out = Path(args.out) if args.out else p.root / "features" / f"{days[-1]:%Y-%m-%d}.parquet"
+    if out.suffix not in (".parquet", ".csv"):
+        print("--out must end in .parquet or .csv", file=sys.stderr)
+        return 2
+    try:
+        with service.lock_data_dir(p.root):
+            if not p.live.exists():
+                print(f"no live index at {p.live}: run `pitrag ingest --once` or `pitrag serve`", file=sys.stderr)
+                return 1
+            registry = load_registry(settings)
+            tickers = args.tickers.split(",") if args.tickers else None
+            con = index.connect(p.live, read_only=True)
+            try:
+                df = features.daily(con, registry, days, settings.decision_time, args.filings, settings.version(),
+                                    allowed=settings.allowed, start=start, tickers=tickers)
+            finally:
+                con.close()
+    except RuntimeError as e:  # a server holds the index: ask it, one session at a time
+        if "index locked" not in str(e):
+            raise
+        token = os.environ.get("PITRAG_TOKEN")
+        rows = [r for d in days[days >= start] for r in
+                server_features(args.url, f"{d:%Y-%m-%d}", args.tickers, token)]
+        df = features.empty()
+        if rows:
+            df = pd.DataFrame(rows).reindex(columns=list(features.DTYPES))
+            df["session"] = pd.to_datetime(df.session)
+            df = df.astype(features.DTYPES)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix == ".csv":
+        df.to_csv(out, index=False)
+    else:
+        df.to_parquet(out, index=False)
+    print(f"{len(df)} feature rows for {df.session.nunique() if len(df) else 0} session(s) -> {out}")
+    return 0
+
+
 # -- parser --------------------------------------------------------------------------------------------------
 
 def _minutes(v: str) -> float:
@@ -259,6 +341,19 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("status", parents=[common], help="health of the live index (server not running)").set_defaults(
         func=cmd_status)
     sub.add_parser("verify", parents=[common], help="check the ledger's hash chain").set_defaults(func=cmd_verify)
+
+    ft = sub.add_parser("features", parents=[common], help="daily point-in-time news features per ticker")
+    ft.add_argument("--date", required=True, help="the session, YYYY-MM-DD or 'today' (New York date)")
+    ft.add_argument("--from", dest="since", metavar="DATE", help="first session to write (default --date)")
+    ft.add_argument("--tickers", help="comma-separated subset of the universe")
+    ft.add_argument("--sessions", type=Path, help="exchange calendar: a file with one YYYY-MM-DD per line "
+                                                    "(default Monday-Friday business days)")
+    ft.add_argument("--filings", type=Path, help="research filings index for n_verified_5d / n_contradicted_5d "
+                                                   "(default none: both 0)")
+    ft.add_argument("--out", help="output .parquet or .csv (default data_dir/features/<date>.parquet)")
+    ft.add_argument("--url", default=f"http://127.0.0.1:{DEFAULT_PORT}",
+                    help="the running server to ask when it holds the index")
+    ft.set_defaults(func=cmd_features)
     return ap
 
 

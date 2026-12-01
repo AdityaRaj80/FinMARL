@@ -45,6 +45,19 @@ def terms(text: str) -> list[str]:
     return sorted({t for t in _TOKEN.findall(text.lower()) if len(t) >= 2 and t not in _STOP})
 
 
+def allowlist(allowed) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """(pairs as given, sources allowed for every provider, exact "source|provider" keys) for an allowlist of
+    (source, provider) pairs (a bare string means (source, "*")). None is refused (H10: fail closed)."""
+    if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
+        raise ValueError("allowed sources must be given (H10)")
+    allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
+    if any('|' in part for a in allowed for part in a):
+        raise ValueError("'|' is not allowed in a source or provider name")
+    any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
+    pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs
+    return allowed, any_provider, pairs
+
+
 class Retriever:
     """Many Retrievers, in one process or several, may share the index, the cache and the ledger.
 
@@ -72,14 +85,8 @@ class Retriever:
                  allowed: Iterable[str | tuple[str, str]] | None = None,
                  cutoff_policy: Callable[[pd.Timestamp, bool], None] | None = None,
                  cache_salt: str = "", con: duckdb.DuckDBPyConnection | None = None):
-        if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
-            raise ValueError("allowed sources must be given (H10)")
-        allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
-        if any('|' in part for a in allowed for part in a):
-            raise ValueError("'|' is not allowed in a source or provider name")
+        allowed, self.any_provider, self.pairs = allowlist(allowed)
         self.sources = list(dict.fromkeys(a[0] for a in allowed))  # every source named by some pair
-        self.any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
-        self.pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs
         self.allowed_key = sorted(set(allowed))  # H10: different allowlists never share cached results
         self.con = con if con is not None else connect(db, read_only=True)
         self.cache_salt = cache_salt

@@ -286,6 +286,66 @@ def test_cli_usage_errors(tmp_path, capsys):
         cli.main(["ingest", "--config", str(cfg)])  # neither --once nor --every
     assert e.value.code == 2
     with pytest.raises(SystemExit) as e:
-        cli.main(["features", "--config", str(cfg)])  # Task 15
+        cli.main(["features", "--config", str(cfg)])  # --date is required
     assert e.value.code == 2
     assert cli.main(["backfill", "--config", str(cfg)]) == 2  # --source and --from, or --rebuild
+
+
+# -- /features and `pitrag features` (Task 15) --
+
+def test_features_endpoint(svc):
+    r = svc.client.get("/features", params={"date": "2026-11-02"})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["calendar"] == "business-days" and got["date"] == "2026-11-02"
+    assert got["settings_version"] == svc.settings.version()
+    assert [x["ticker"] for x in got["rows"]] == ["AAPL", "MSFT"]
+    aapl, msft = got["rows"]
+    assert aapl["session"] == "2026-11-02" and aapl["n_1d"] == 1 and msft["n_1d"] == 0
+    assert aapl["burst_z"] is None  # no history: NaN becomes null
+    one = svc.client.get("/features", params={"date": "2026-11-02", "tickers": "aapl"}).json()
+    assert [x["ticker"] for x in one["rows"]] == ["AAPL"]
+    for bad in ("2026-13-01", "11/02/2026", "2026-11-02T17:00", ""):
+        assert svc.client.get("/features", params={"date": bad}).status_code == 422, bad
+    assert svc.client.get("/features").status_code == 422
+    assert svc.client.get("/features", params={"date": "2026-11-02", "tickers": "ZZZZ"}).status_code == 404
+
+
+def test_features_endpoint_with_calendar(svc):
+    days = pd.DatetimeIndex(["2026-10-29", "2026-10-30", "2026-11-02", "2026-11-04"])  # 11-03 closed
+    app = service.create_app(svc.settings, svc.con, REGISTRY, svc.retriever, clock=lambda: svc.now,
+                             sessions=lambda start, end: days[(days >= start) & (days <= end)])
+    c = TestClient(app)
+    got = c.get("/features", params={"date": "2026-11-04"}).json()
+    assert got["calendar"] == "provided" and got["rows"][0]["n_1d"] == 0  # the story was in 11-02's session
+    assert c.get("/features", params={"date": "2026-11-03"}).status_code == 422  # not a session
+
+
+def test_cli_features(tmp_path, monkeypatch, capsys):
+    s = Svc(tmp_path)
+    s.con.close()
+    cfg = tmp_path / "pitrag.yaml"
+    cfg.write_text(f"data_dir: {tmp_path.as_posix()}\nuniverse: [AAPL, MSFT]\n"
+                   "allowed:\n  - [alpaca, '*']\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "load_registry", lambda settings, client=None: REGISTRY)
+    out = tmp_path / "f.csv"
+    assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--config", str(cfg)]) == 0
+    df = pd.read_csv(out)
+    assert df.ticker.tolist() == ["AAPL", "MSFT"] and df.n_1d.tolist() == [1, 0]
+    # default output under data_dir/features, several sessions with --from
+    assert cli.main(["features", "--date", "2026-11-03", "--from", "2026-11-02", "--config", str(cfg)]) == 0
+    df = pd.read_parquet(tmp_path / "features" / "2026-11-03.parquet")
+    assert df.session.dt.strftime("%Y-%m-%d").tolist() == ["2026-11-02"] * 2 + ["2026-11-03"] * 2
+    assert cli.main(["features", "--date", "Nov 2", "--config", str(cfg)]) == 2
+    # while a server holds the index, the rows come from its /features
+    asked = []
+
+    def from_server(url, day, tickers, token):
+        asked.append((url, day))
+        return [{"session": day, "ticker": "AAPL", "n_1d": 7.0}]
+
+    monkeypatch.setattr(cli, "server_features", from_server)
+    with service.lock_data_dir(tmp_path):
+        assert cli.main(["features", "--date", "2026-11-02", "--out", str(out), "--config", str(cfg)]) == 0
+    assert asked == [("http://127.0.0.1:8765", "2026-11-02")]
+    assert pd.read_csv(out).n_1d.tolist() == [7.0]

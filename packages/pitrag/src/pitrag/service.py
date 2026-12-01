@@ -1,4 +1,4 @@
-"""The local HTTP service (spec §5.5): retrieve, citation checks, health and the ledger check.
+"""The local HTTP service (spec §5.5): retrieve, citation checks, health, the ledger check and daily features.
 
 One DuckDB connection belongs to the service process. A threading.Lock guards it, shared by the request
 handlers and the scheduler thread, which polls every source every min(poll_minutes). The network part of a
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import features as _features
 from . import index, pipeline
 from .config import Settings
 from .entities import Registry
@@ -35,6 +36,8 @@ SECRETS = ("APCA_API_KEY_ID", "APCA_API_SECRET_KEY", "SEC_USER_AGENT", "PITRAG_T
 MAX_K = 100
 _LOCK_AT = 1 << 30  # Windows locks are mandatory: lock a byte far past the PID so others can still read it
 _QUERY = re.compile(r"(https?://[^\s?#]+)[?#][^\s]*")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+CALENDAR_DAYS = 140  # calendar days that always hold features.HISTORY + 1 exchange sessions
 
 
 @dataclass(frozen=True)
@@ -277,12 +280,39 @@ def parse_cutoff(value) -> pd.Timestamp:
     return index.utc(dt)
 
 
+def parse_date(value) -> pd.Timestamp:
+    """A session date written YYYY-MM-DD; anything else is a ValueError."""
+    if not isinstance(value, str) or not _DATE.fullmatch(value.strip()):
+        raise ValueError(f"date must be YYYY-MM-DD, not {value!r}")
+    try:
+        return pd.Timestamp(datetime.strptime(value.strip(), "%Y-%m-%d"))
+    except ValueError:
+        raise ValueError(f"{value!r} is not a calendar date") from None
+
+
+def business_days(start: pd.Timestamp, end: pd.Timestamp) -> pd.DatetimeIndex:
+    """The fallback calendar: Monday-Friday, exchange holidays included."""
+    return pd.bdate_range(start, end)
+
+
+def session_history(sessions: Callable, day: pd.Timestamp) -> pd.DatetimeIndex:
+    """`day` and up to features.HISTORY sessions before it; ValueError when `day` is not a session."""
+    days = pd.DatetimeIndex(sessions(day - pd.Timedelta(days=CALENDAR_DAYS), day)).normalize()
+    days = days[days <= day]
+    if len(days) == 0 or days[-1] != day:
+        raise ValueError(f"{day.date()} is not a session in the calendar")
+    return days[-(_features.HISTORY + 1):]
+
+
 def create_app(settings: Settings, con, registry: Registry, retriever: Retriever, scheduler=None,
-               token: str | None = None, clock: Callable[[], pd.Timestamp] = _now):
+               token: str | None = None, clock: Callable[[], pd.Timestamp] = _now,
+               sessions: Callable[[pd.Timestamp, pd.Timestamp], pd.DatetimeIndex] | None = None):
     """The FastAPI app over one live-index connection.
 
     `scheduler`, when given (a Poller), polls in a background thread started with the app and stopped with
     it. `token`, when given, is required as `Authorization: Bearer <token>` on every request.
+    `sessions(start, end)` returns the exchange sessions between two dates (inclusive) for /features; without
+    it the service uses Monday-Friday business days and says so ("calendar": "business-days").
     """
     from fastapi import Body, FastAPI, HTTPException, Request
     from fastapi.responses import JSONResponse
@@ -355,12 +385,44 @@ def create_app(settings: Settings, con, registry: Registry, retriever: Retriever
             h = health(settings, con, app.state.store, app.state.last_poll, app.state.warnings, clock())
         return h
 
+    @app.get("/features")
+    def get_features(date: str | None = None, tickers: str | None = None):
+        """Daily features (features.daily) for one session, every registry ticker unless `tickers` (A,B)."""
+        try:
+            day = parse_date(date)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        names = None
+        if tickers is not None:
+            try:
+                names = [registry.get(t).ticker for t in tickers.split(",") if t.strip()]
+            except ValueError as e:
+                raise HTTPException(404, str(e)) from None
+        try:
+            days = session_history(sessions or business_days, day)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        with app.state.lock:
+            df = _features.daily(con, registry, days, settings.decision_time, retriever.filings, settings.version(),
+                                 allowed=settings.allowed, start=day, tickers=names)
+        return {"date": day.strftime("%Y-%m-%d"), "calendar": "provided" if sessions else "business-days",
+                "decision_time": settings.decision_time, "settings_version": settings.version(),
+                "rows": feature_rows(df)}
+
     @app.get("/ledger/verify")
     def ledger_verify():
         path = retriever.ledger.path if retriever.ledger else paths(settings.data_dir).ledger
         return ledger_status(path)
 
     return app
+
+
+def feature_rows(df: pd.DataFrame) -> list[dict]:
+    """Feature rows as JSON-ready dicts: sessions as YYYY-MM-DD, NaN as None."""
+    out = df.astype({"session": object, "ticker": object, "settings_version": object})
+    out["session"] = df.session.dt.strftime("%Y-%m-%d")
+    return [{k: (None if isinstance(v, float) and v != v else v) for k, v in r.items()}
+            for r in out.to_dict(orient="records")]
 
 
 def ledger_status(path: Path) -> dict:
@@ -379,5 +441,5 @@ def is_local(host: str) -> bool:
     return host in LOCAL_HOSTS
 
 
-__all__ = ["Paths", "Poller", "create_app", "health", "is_local", "ledger_status", "lock_data_dir",
-           "parse_cutoff", "paths", "run_poll", "scrub"]
+__all__ = ["Paths", "Poller", "business_days", "create_app", "feature_rows", "health", "is_local", "ledger_status",
+           "lock_data_dir", "parse_cutoff", "parse_date", "paths", "run_poll", "scrub", "session_history"]

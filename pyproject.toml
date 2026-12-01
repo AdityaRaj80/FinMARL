@@ -6,3 +6,4 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 pythonpath = ["src", "scripts", "packages/pitrag/src"]
 testpaths = ["tests", "packages/pitrag/tests"]
+markers = ["slow: a timing test on a large synthetic fixture (deselect with -m 'not slow')"]
