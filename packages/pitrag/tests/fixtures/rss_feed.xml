@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Synthetic organisation feed</title>
+    <link>https://example.com/rss</link>
+    <description>Synthetic feed for tests</description>
+    <item>
+      <guid isPermaLink="false">synthetic-guid-1</guid>
+      <link>https://example.com/news-release/1</link>
+      <title>Synthetic Release One Without A Ticker Field</title>
+      <description>&lt;p&gt;Synthetic body one.&lt;/p&gt;</description>
+      <pubDate>Mon, 30 Nov 2026 13:00 GMT</pubDate>
+      <dc:creator>Synthetic Wire</dc:creator>
+      <category domain="https://www.globenewswire.com/rss/stock">Nasdaq:MSFT</category>
+    </item>
+    <item>
+      <guid isPermaLink="false">synthetic-guid-2</guid>
+      <link>https://example.com/news-release/2</link>
+      <title>Apple Announces A Synthetic Event</title>
+      <description>&lt;p&gt;Synthetic body two.&lt;/p&gt;</description>
+      <pubDate>Mon, 30 Nov 2026 14:00 GMT</pubDate>
+      <dc:creator>Synthetic Wire</dc:creator>
+    </item>
+    <item>
+      <link>https://example.com/news-release/3</link>
+      <title>Unrelated Synthetic Company Release</title>
+      <description>Synthetic body three.</description>
+      <pubDate>Mon, 30 Nov 2026 15:00 GMT</pubDate>
+    </item>
+    <item>
+      <guid isPermaLink="false">synthetic-guid-4</guid>
+      <link>https://example.com/news-release/4</link>
+      <title>Apple Synthetic Release Before The Window</title>
+      <description>Synthetic body four.</description>
+      <pubDate>Mon, 02 Nov 2026 15:00 GMT</pubDate>
+    </item>
+  </channel>
+</rss>

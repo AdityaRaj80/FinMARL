@@ -1,0 +1,31 @@
+{
+  "news": [
+    {
+      "id": 90000103,
+      "headline": "Synthetic headline three, no universe symbol",
+      "author": "Test Author",
+      "created_at": "2026-11-30T16:00:00Z",
+      "updated_at": "2026-11-30T16:00:00Z",
+      "summary": "Synthetic summary three.",
+      "content": "<p>Synthetic body three.</p>",
+      "url": "https://example.com/news/90000103",
+      "images": [],
+      "symbols": ["QQQZ"],
+      "source": "benzinga"
+    },
+    {
+      "id": 90000104,
+      "headline": "Synthetic headline four under a former symbol",
+      "author": "Test Author",
+      "created_at": "2026-11-30T17:00:00Z",
+      "updated_at": "2026-11-30T17:00:00Z",
+      "summary": "Synthetic summary four.",
+      "content": "<p>Synthetic body four. Placeholder text only.</p>",
+      "url": "https://example.com/news/90000104",
+      "images": [],
+      "symbols": ["FB", "AAPL"],
+      "source": "benzinga"
+    }
+  ],
+  "next_page_token": null
+}
