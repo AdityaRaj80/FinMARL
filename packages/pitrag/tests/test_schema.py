@@ -88,3 +88,24 @@ def test_retriever_refuses_old_schema_index(tmp_path):
     with pytest.raises(index.SchemaError, match="rebuild"):
         Retriever(db, tmp_path / "c.sqlite", None, Registry.from_mapping({"Tech": ["AAPL"]}, {"AAPL": "apple"}),
                   allowed=["alpaca"])
+
+
+def test_indexed_at_sets_eff_at_and_postings_follow(tmp_path):
+    from pitrag import corpus
+    news = pd.DataFrame(ROWS)
+    for c in ("published_utc", "updated_utc", "eligible_at_utc", "edit_available_at"):
+        news[c] = pd.to_datetime(news[c], utc=True)
+    docs, tickers = corpus.documents(news)
+    chunks = corpus.chunks(docs)
+    chunks["indexed_at"] = pd.Series(pd.NaT, index=chunks.index, dtype="datetime64[ns, UTC]")
+    chunks.loc[chunks.doc_id == "a1", "indexed_at"] = at("2022-01-08")      # later than available_at
+    chunks.loc[chunks.doc_id == "a2", "indexed_at"] = at("2022-01-04", 9)   # earlier than available_at
+    index.build(docs, tickers, chunks, tmp_path / "i.duckdb")
+    con = index.connect(tmp_path / "i.duckdb", read_only=True)
+    eff = dict(con.execute("select doc_id, any_value(eff_at) from chunks group by doc_id").fetchall())
+    assert eff == {"a1": at("2022-01-08"), "a2": at("2022-01-04"), "f1": at("2022-01-05")}
+    assert con.execute("select count(*) from chunks where doc_id = 'a2' and indexed_at < available_at").fetchone()[0] > 0
+    assert con.execute("""select count(*) from postings p join chunks c using (cid)
+                          where p.eff_at is distinct from c.eff_at""").fetchone()[0] == 0
+    assert con.execute("select count(distinct eff_at) from postings where cid in "
+                       "(select cid from chunks where doc_id = 'a1')").fetchone()[0] == 1

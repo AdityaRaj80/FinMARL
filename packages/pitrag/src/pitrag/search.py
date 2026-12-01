@@ -3,9 +3,13 @@
     r = Retriever(db, cache, ledger, Registry.from_mapping({"Tech": ["AAPL", "MSFT"]}, {"AAPL": "apple"}))
     r.retrieve("AAPL", "2022-01-27 22:00Z", "event", "Apple quarterly results EPS revenue")
 
-Chunk ids are numbered in availability order, so "available at the cutoff" is
-exactly cid <= cutoff_cid. Candidates are filtered before any scoring (H1) and
-keyword statistics come only from that prefix (H2). All SQL values are bound (H9).
+A chunk is available at the cutoff when its effective availability eff_at (the later
+of available_at and indexed_at, spec §5.3) is at or before it. Candidates are filtered
+on eff_at before any scoring (H1), keyword statistics come only from chunks and postings
+available at the cutoff (H2), and each document is collapsed to its latest version
+available at the cutoff (H3 live). A live index also needs a chunk's vector before the
+chunk is searchable. cid is insertion order, used only for tie-breaks. All SQL values
+are bound (H9).
 """
 import hashlib
 import json
@@ -73,6 +77,7 @@ class Retriever:
                 time.sleep(0.05)
         meta = check_schema(self.con)  # SchemaError for an index built before schema 2: rebuild it
         self.model = meta["embed_model"]
+        self.live = meta["index_kind"] == "live"  # live: a chunk is searchable only with its vector (spec §5.3)
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0
         # every filing check runs against `filings` (None or a missing file: items say "not_checked")
         self.filings = Path(filings) if filings and Path(filings).exists() else None
@@ -106,31 +111,43 @@ class Retriever:
             row = self.cache.execute(get, [qh, self.model]).fetchone()
         return np.frombuffer(row[0], dtype=np.float32)
 
-    def _candidates(self, ticker: str, cutoff: pd.Timestamp, view: str, cut: int):
+    def _candidates(self, ticker: str, cutoff: pd.Timestamp, view: str):
         lookback, rel = VIEWS[view]
-        base = """select distinct c.cid from chunks c join doc_tickers t using (doc_id) join docs d using (doc_id)
-                  where c.cid <= ? and list_contains(?, d.source)"""  # H10 before any scoring, like H1
         if view == "analog":  # older events of any stock; nothing from the last ANALOG_GAP
-            sql = base + " and c.available_at <= ? and list_contains(?, t.relevance)"
-            params = [cut, list(self.sources), cutoff - ANALOG_GAP, list(rel)]
+            where = "c.available_at <= ? and list_contains(?, t.relevance)"
+            params = [cutoff - ANALOG_GAP, list(rel)]
         else:
             peers = self.registry.peers(ticker) if view == "market" else []
-            sql = base + """ and c.available_at > ?
+            where = """c.available_at > ?
                        and ((t.ticker = ? and list_contains(?, t.relevance)) or list_contains(?, t.ticker))"""
-            params = [cut, list(self.sources), cutoff - lookback, ticker, list(rel), peers]
+            params = [cutoff - lookback, ticker, list(rel), peers]
+        embedded = "and c.text_hash in (select text_hash from vectors)" if self.live else ""
+        # H1 and H10 before any scoring. Then each document keeps only its latest version available at the
+        # cutoff, taken over all its chunks: a newer version outside the view's window still hides the old one.
+        sql = f"""with base as (
+                      select distinct c.cid, c.doc_id, c.version from chunks c join doc_tickers t using (doc_id)
+                      join docs d on d.doc_id = c.doc_id and d.version = c.version
+                      where c.eff_at <= ? and list_contains(?, d.source) {embedded} and {where}),
+                  latest as (
+                      select doc_id, max(version) as version from chunks
+                      where eff_at <= ? and doc_id in (select doc_id from base) group by doc_id)
+                  select b.cid from base b semi join latest l on b.doc_id = l.doc_id and b.version = l.version"""
+        params = [cutoff, list(self.sources), *params, cutoff]
         return self.con.execute(sql, params).to_arrow_table()  # a table: .arrow() is a one-shot stream
 
-    def _bm25(self, qterms: list[str], cut: int) -> pd.DataFrame:
+    def _bm25(self, qterms: list[str], cutoff: pd.Timestamp) -> pd.DataFrame:
         if not qterms:
             return pd.DataFrame(columns=["cid", "s"])
+        # N, avgdl and df count every chunk (all versions) available at the cutoff; df reads postings.eff_at,
+        # so the statistics need no join to chunks
         return self.con.execute(f"""
-            with stats as (select count(*) as n, avg(n_terms) as avgdl from chunks where cid <= $cut),
-            df as (select term, count(*) as df from postings where list_contains($q, term) and cid <= $cut group by term)
+            with stats as (select count(*) as n, avg(n_terms) as avgdl from chunks where eff_at <= $cut),
+            df as (select term, count(*) as df from postings where list_contains($q, term) and eff_at <= $cut group by term)
             select p.cid, sum(ln(1 + (s.n - df.df + 0.5) / (df.df + 0.5))
                    * p.tf * {K1 + 1} / (p.tf + {K1} * (1 - {B} + {B} * c.n_terms / s.avgdl))) as s
             from postings p join cand using (cid) join chunks c using (cid) join df using (term), stats s
-            where list_contains($q, p.term) and p.cid <= $cut
-            group by p.cid order by s desc, p.cid limit {POOL}""", {"q": qterms, "cut": cut}).df()
+            where list_contains($q, p.term) and p.eff_at <= $cut
+            group by p.cid order by s desc, p.cid limit {POOL}""", {"q": qterms, "cut": cutoff}).df()
 
     def _dense(self, query: str) -> pd.DataFrame:
         if not self.n_vectors:
@@ -155,11 +172,10 @@ class Retriever:
         if row:
             items, n_cand = json.loads(row[0]), None
         else:
-            cut = self.con.execute("select coalesce(max(cid), 0) from chunks where available_at <= ?", [cutoff]).fetchone()[0]
-            self.con.register("cand", self._candidates(ticker, cutoff, view, cut))
+            self.con.register("cand", self._candidates(ticker, cutoff, view))
             qterms = terms(query)
             rrf = {}
-            for frame in (self._bm25(qterms, cut), self._dense(query)):
+            for frame in (self._bm25(qterms, cutoff), self._dense(query)):
                 for rank, cid in enumerate(frame["cid"].tolist(), 1):
                     rrf[cid] = rrf.get(cid, 0.0) + 1.0 / (RRF_K + rank)
             n_cand = self.con.execute("select count(*) from cand").fetchone()[0]
@@ -183,14 +199,15 @@ class Retriever:
 
     def _evidence(self, ticker, cutoff, view, qterms, rrf, k) -> list[dict]:
         info = self.con.execute("""
-            select c.cid, c.chunk_id, c.doc_id, c.kind, c.text, c.available_at, c.cluster_id,
-                   d.source, d.publisher, d.url, d.published_utc, d.headline, d.hindsight, d.edited,
-                   d.template, d.suspicious_instruction,
+            select c.cid, c.chunk_id, c.doc_id, c.version, c.kind, c.text, c.available_at, c.eff_at,
+                   c.cluster_id, d.source, d.provider, d.publisher, d.url, d.published_utc, d.headline,
+                   d.hindsight, d.edited, d.template, d.suspicious_instruction,
                    (select count(distinct c2.doc_id) from cand join chunks c2 using (cid)
                     where c2.cluster_id = c.cluster_id) as cluster_size
-            from chunks c join docs d using (doc_id) where list_contains(?, c.cid)""", [list(rrf)]).df()
-        late = info[info.available_at > cutoff]
-        if len(late):  # last line of defence for H1
+            from chunks c join docs d on d.doc_id = c.doc_id and d.version = c.version
+            where list_contains(?, c.cid)""", [list(rrf)]).df()
+        late = info[info.eff_at > cutoff]
+        if len(late):  # last line of defence for H1 (eff_at >= available_at, so this covers both)
             raise RuntimeError(f"point-in-time violation: {late.chunk_id.tolist()[:5]} after {cutoff}")
         info["score"] = info.cid.map(lambda c: round(rrf[c], 9))
         info["ts"] = info.available_at.astype("int64")
@@ -207,6 +224,7 @@ class Retriever:
                 "rank": len(items) + 1, "score": float(r.score), "source": r.source,
                 "source_class": "filing" if r.source == "sec" else "wire", "publisher": r.publisher,
                 "url": r.url, "published_utc": r.published_utc.isoformat(), "available_at": r.available_at.isoformat(),
+                "eff_at": r.eff_at.isoformat(), "version": int(r.version), "provider": r.provider,
                 "kind": r.kind, "headline": r.headline, "text": r.text, "span": best_span(r.text, set(qterms)),
                 "numbers": numbers(r.text, name), "cluster_id": r.cluster_id, "cluster_size": int(r.cluster_size),
                 "flags": {"hindsight": bool(r.hindsight), "edited": bool(r.edited), "template": bool(r.template),

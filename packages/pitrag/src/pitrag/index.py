@@ -96,10 +96,10 @@ def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = 
         from c order by available_at, chunk_id""")
     con.execute("create or replace table stopwords as select unnest(?) as term", [STOPWORDS])
     con.execute(f"""create or replace table postings as
-        with toks as (select cid, eff_at, unnest(regexp_extract_all(lower(text), '{TOKEN_RE}')) as term from chunks)
-        select term, cid, count(*)::smallint as tf, eff_at from toks
-        where length(term) >= 2 and term not in (select term from stopwords)
-        group by term, cid, eff_at order by term, cid""")
+        with toks as (select cid, unnest(regexp_extract_all(lower(text), '{TOKEN_RE}')) as term from chunks),
+        tf as (select term, cid, count(*)::smallint as tf from toks
+               where length(term) >= 2 and term not in (select term from stopwords) group by term, cid)
+        select tf.term, tf.cid, tf.tf, c.eff_at from tf join chunks c using (cid) order by term, cid""")
     # n_terms counts exactly the tokens the postings keep, so BM25 lengths are consistent
     con.execute("""create or replace table chunks as
         select c.*, coalesce(l.n, 0)::integer as n_terms
