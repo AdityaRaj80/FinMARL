@@ -61,8 +61,9 @@ class Retriever:
     and is never closed here.
 
     `registry` supplies tickers, sector peers and issuer names. `allowed` lists the sources cleared for
-    this use (H10) and must be given: None is refused, never read as "everything". Until (source,
-    provider) pairs arrive, a pair is matched on its source alone. `cutoff_policy(cutoff_utc, holdout)` runs before
+    this use (H10) and must be given: None is refused, never read as "everything". Entries are
+    (source, provider) pairs (a bare string means (source, "*")); a document passes when some pair has its source
+    and either "*" or its provider. `cutoff_policy(cutoff_utc, holdout)` runs before
     every query and raises to refuse a cutoff; None puts no date wall in place.
     """
 
@@ -74,7 +75,9 @@ class Retriever:
         if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
             raise ValueError("allowed sources must be given (H10)")
         allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
-        self.sources = list(dict.fromkeys(a[0] for a in allowed))
+        self.sources = list(dict.fromkeys(a[0] for a in allowed))  # every source named by some pair
+        self.any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
+        self.pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs
         self.allowed_key = sorted(set(allowed))  # H10: different allowlists never share cached results
         self.con = con if con is not None else connect(db, read_only=True)
         self.cache_salt = cache_salt
@@ -147,12 +150,12 @@ class Retriever:
         sql = f"""with base as (
                       select distinct c.cid, c.doc_id, c.version from chunks c join doc_tickers t using (doc_id)
                       join docs d on d.doc_id = c.doc_id and d.version = c.version
-                      where c.eff_at <= ? and list_contains(?, d.source) {embedded.format('c.')} and {where}),
+                      where c.eff_at <= ? and (list_contains(?, d.source) or list_contains(?, d.source || '|' || d.provider)) {embedded.format('c.')} and {where}),
                   latest as (
                       select doc_id, max(version) as version from chunks
                       where eff_at <= ? {embedded.format('')} and doc_id in (select doc_id from base) group by doc_id)
                   select b.cid from base b semi join latest l on b.doc_id = l.doc_id and b.version = l.version"""
-        params = [cutoff, list(self.sources), *params, cutoff]
+        params = [cutoff, self.any_provider, self.pairs, *params, cutoff]
         return self.con.execute(sql, params).to_arrow_table()  # a table: .arrow() is a one-shot stream
 
     def _bm25(self, qterms: list[str], cutoff: pd.Timestamp) -> pd.DataFrame:
