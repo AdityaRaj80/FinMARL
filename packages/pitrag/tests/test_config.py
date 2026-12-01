@@ -55,3 +55,39 @@ def test_missing_allowed_is_empty(tmp_path):
     p = tmp_path / "c.yaml"
     p.write_text("data_dir: x\nuniverse: [A]\nsources: {}\n")
     assert load_settings(p).allowed == ()
+
+
+def _load(tmp_path, text):
+    p = tmp_path / "c.yaml"
+    p.write_text(text)
+    return load_settings(p)
+
+
+def test_empty_file_and_missing_data_dir_raise(tmp_path):
+    with pytest.raises(ValueError, match="data_dir is required"):
+        _load(tmp_path, "")
+    with pytest.raises(ValueError, match="data_dir is required"):
+        _load(tmp_path, "universe: [A]\n")
+
+
+@pytest.mark.parametrize("entry", ["[alpaca]", '"ab"', "[alpaca, 3]", "[alpaca, '']", "[a, b, c]"])
+def test_malformed_allowed_entries_raise(tmp_path, entry):
+    with pytest.raises(ValueError, match="allowed"):
+        _load(tmp_path, f"data_dir: x\nallowed:\n  - {entry}\n")
+
+
+@pytest.mark.parametrize("src", [
+    "{enabled: true, providers: benzinga}",
+    '{enabled: "false"}',
+    "{enabled: true, poll_minutes: 0}",
+])
+def test_bad_source_types_raise(tmp_path, src):
+    with pytest.raises(ValueError):
+        _load(tmp_path, f"data_dir: x\nsources:\n  alpaca: {src}\n")
+
+
+def test_sources_must_be_mapping_and_stale_positive(tmp_path):
+    with pytest.raises(ValueError, match="sources"):
+        _load(tmp_path, "data_dir: x\nsources: [a]\n")
+    with pytest.raises(ValueError, match="stale_after_polls"):
+        _load(tmp_path, "data_dir: x\nstale_after_polls: 0\n")
