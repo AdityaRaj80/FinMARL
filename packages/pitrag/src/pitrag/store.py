@@ -149,12 +149,20 @@ class RawStore:
         return [{**d, "ids": members.get(b, [])} for b, d in begun.items() if b not in done]
 
     def batches(self) -> Iterator[dict]:
-        """Committed batches in commit order, each with the ids of the records added under it."""
+        """Committed batches in commit order, each with the ids of the records added under it and `seq`, its
+        position in the order batches were begun."""
         begun, committed = self._states()
         members = self._members()
+        seq = {b: i for i, b in enumerate(begun)}
         for c in committed:
             b = begun[c["batch_id"]]
-            yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "ids": members.get(b["batch_id"], [])}
+            yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "ids": members.get(b["batch_id"], []),
+                   "seq": seq[b["batch_id"]]}
+
+    def batch_records(self, batch_id: str) -> list[Record]:
+        """Exactly the records stored under `batch_id` (each id and version it added), in the order added."""
+        return [from_json(d) for path in sorted(self.root.glob("*/*.jsonl")) for d in _read(path)
+                if d.get("batch_id") == batch_id]
 
 
 class VectorStore:
