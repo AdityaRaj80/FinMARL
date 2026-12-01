@@ -651,3 +651,104 @@ not rerun. Corrected MARL evaluation requires training-protocol provenance; old
 model files alone are refused. See [PR fixes](../reports/pr_fixes.md) and its
 machine validation record for reproduction and scope. The frozen legacy universe
 is unchanged. No live feeds were contacted and no licensed inputs are committed.
+
+## 2026-11-29 — Results regenerated on the corrected code (branch `sussiboisource/regenerate`)
+
+- **Ask:** after PRs #2–#5 were merged with Aditya's fixes, the user asked to regenerate the 2019–2022 results
+  here, where the data lives.
+- **Branch:** from merged `main` (`09614a2`). The code is unchanged; the commits are outputs and docs only.
+- **Legacy artifacts moved, not deleted:** 175 files went to `data/legacy_2026-11-28_before_pr_fixes/`:
+  - the Step 5 replay ledgers;
+  - `data/marl/models` and `data/marl/runs`;
+  - `data/continual/run`.
+
+  The 2023 and external one-shot ledgers and the MARL inputs were left in place.
+- **Reruns:**
+  - **`run_replay.py`:** Sharpe 0.293 against 0.593 for equal weight; 1,148 checks; 46 blocked buys. A second
+    run into a scratch ledger was byte-identical.
+  - **`run_marl.py`:** a full retrain, about 25 minutes, with a training record. **M0 fails**, and the default
+    stays the fixed rule. `--eval` reproduced all 38 ledgers.
+  - **`run_continual.py`:** identical outputs.
+  - **`redteam.py`:** all four held, with identical output.
+- **Verify:** `python -m pytest -q` with the real data gives 360 passed, 0 skipped.
+- **Docs:**
+  - `reports/regeneration.md` is new.
+  - `reports/replay.md`, `reports/marl.md` and `reports/continual.md` replace their "superseded, pending" notes
+    with the corrected results.
+  - The status table, scorecard, model card and README are updated.
+  - The held-out strategy sections stay superseded and were not rerun; that is a decision for the user and
+    Aditya.
+- **A command refused, and worked around:** a cleanup `Remove-Item` on a scratch folder was blocked as a
+  protected path. I used a fresh scratch folder instead.
+- **Files:** `reports/replay/*`, `reports/marl/*`, `tests/fixtures/marl_replay.json`, `reports/replay.md`,
+  `reports/marl.md`, `reports/continual.md`, `reports/regeneration.md`, `docs/PROJECT_STATUS.md`,
+  `docs/SCORECARD.md`, `docs/MODEL_CARD.md`, `README.md`, `docs/RUNBOOK.md`.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/6, `sussiboisource/regenerate` into `main`. It is ready for
+  review, with outputs and docs only.
+
+## 2026-11-29 — Forward paper-trading runner (branch `sussiboisource/forward`, on top of PR #6)
+
+- **Ask:** build the forward runner and run the live feeds. The plan was approved with two defaults: new-provider
+  news stays in its own index, labelled "not yet audited", and article bodies are stored locally.
+- **Built:**
+  - **`src/aegis/forward.py`** decides what forward data may be used, and when:
+    - append-only stores;
+    - a bar counts only after its 17:00 decision;
+    - split continuity;
+    - after go-live, news is usable only from when it was fetched;
+    - `same_history`, the check that a ledger repeats the previous one;
+    - the every-5-sessions schedule.
+
+    6 tests, in `tests/test_forward.py`.
+  - **`scripts/run_forward.py`** is the daily pass. It:
+    - polls news and filings;
+    - fetches Yahoo prices, one ticker at a time with retries and the yfinance cache on D:;
+    - fetches the FRED risk-free rate and 8-K 2.02 exhibits;
+    - builds the forward search and filing indexes, reusing vectors;
+    - runs the 2026 yearly models, the corrected Step 5 rule and the paper engine;
+    - checks the history and writes `data/forward/status.json`.
+
+    It refuses uncommitted code.
+  - **`aegis.ingest`** now keeps summaries, bodies, symbols and 8-K items.
+  - **`run_baselines.build_panel`** accepts prices from the forward runner.
+  - **`reports/forward/PROTOCOL.md`** was committed with the code (`992e714`), before any real forward
+    decision.
+- **Dry runs**, with every path in the scratchpad and real Yahoo and FRED data:
+  - **Bugs found and fixed:** parallel yfinance downloads dropped GLD ("database is locked"); an empty session
+    list crashed instead of exiting; the status path failed outside the project folder.
+  - **Then:** 21 forward sessions and 5 decisions. With no news (no keys), the stale-news fail-safe halted 4 of
+    them, and the rule stayed in cash (NAV 1.0032) against equal weight's 0.9765.
+  - **History check:** two consecutive passes passed `same_history`.
+  - **Time:** about 11 minutes a pass, mostly the full index rebuild.
+- **Stacked on PR #6:** `main` still has the pre-regeneration MARL fixtures, which fail against the retrained
+  local models. On top of PR #6 the suite passes.
+- **Not done: live feeds and the first real forward pass.** `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and
+  `SEC_USER_AGENT` are not set on this machine. The user sets them (`setx`), and the first real pass runs after
+  that.
+- **Files:** `src/aegis/forward.py`, `src/aegis/ingest.py`, `scripts/run_forward.py`, `scripts/run_baselines.py`,
+  `tests/test_forward.py`, `reports/forward/PROTOCOL.md`, `README.md`, `docs/PROJECT_STATUS.md`,
+  `docs/DATA_RIGHTS.md`, `docs/RUNBOOK.md`.
+- **PR:** https://github.com/AdityaRaj80/FinMARL/pull/7, `sussiboisource/forward` into `sussiboisource/regenerate`
+  (stacked on PR #6). Merge order: #6, then #7.
+
+## 2026-11-29 — First real forward pass; risk-free lag fixed (branch `sussiboisource/forward`)
+
+- **Keys set:** the user set `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY` and `SEC_USER_AGENT` in the Windows user
+  environment. The runs read them from there; the values were never displayed.
+- **Pass 1** failed while building the index, after the feeds had worked:
+  - **Go-live** was recorded at 2026-11-29T09:34:13Z (`data/forward/state.json`).
+  - **Stored:** 928 news records (916 usable, all backfilled, all from **fiscal.ai**, Alpaca's new provider) and
+    2,885 SEC filing records.
+  - **Cause:** an all-NaT live `updated_utc` column turned the combined column into objects. Fixed with a test,
+    `3b240b6`.
+- **Pass 2** completed: 21 sessions and 5 decisions. 3 INTC buys were blocked by SEC-contradicted evidence.
+  It held 7 names, with NAV 1.0122 against 0.9765 for equal weight, and the history check passed.
+- **Bug found in pass 2's last decision (27 Nov):**
+  - FRED hadn't posted that day's T-bill rate yet, and the forward rate code only filled FRED's own dates. So
+    the decision saw a missing rate: it halted, and every lower bound was missing, which made its target all
+    cash.
+  - The next pass would have produced a different 27 Nov decision and failed the history check.
+- **Fix:** `aegis.forward.asof_rates` gives each session the latest published rate, at most 5 calendar days old.
+  This is data handling, not a rule change, and has a test.
+- **Pass 2's ledger is superseded:** moved, not deleted, to `data/forward/ledgers/superseded/`. Its 27 Nov trades
+  would only have executed at the 30 Nov open, so no forward trade was affected. Pass 3 runs on the fixed code.
