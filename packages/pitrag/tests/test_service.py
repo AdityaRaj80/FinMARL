@@ -445,3 +445,16 @@ def test_rebuild_refuses_a_target_with_a_wal(tmp_path):
     s = settings(tmp_path)
     with pytest.raises(FileExistsError, match="wal"):
         pipeline.rebuild(s, RawStore(tmp_path / "raw"), VectorStore(tmp_path), db, REGISTRY)
+
+
+def test_live_cache_key_holds_the_filings_build(svc, tmp_path):
+    """I10: the same complete query against a different filings db never shares a cached result."""
+    from pitrag_fixtures import filings_index
+    filings = filings_index(tmp_path, [("AAPL", "0001", "2026-10-01", "Apple EPS was $1.20.")])
+    svc.retrieve()
+    other = Retriever(None, svc.paths.cache, None, REGISTRY, embedder=StubEmbedder(), allowed=ALLOWED,
+                      cache_salt=svc.settings.version(), con=svc.con, filings=filings)
+    other.search("AAPL", T0, "company", "Apple outlook iPhone", 5)
+    import sqlite3
+    with sqlite3.connect(svc.paths.cache) as c:
+        assert c.execute("select count(*) from results").fetchone()[0] == 2

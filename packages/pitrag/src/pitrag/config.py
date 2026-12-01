@@ -116,6 +116,10 @@ def load_settings(path: Path) -> Settings:
             poll_minutes=_pos(cfg.get("poll_minutes", 10), f"source {name}: poll_minutes"),
             url=cfg.get("url"), providers=tuple(prov)))
     kw = {k: raw[k] for k in ("decision_time", "embed_model") if k in raw}
+    from .index import MODEL  # lazy: keeps `import pitrag.config` light
+    if kw.get("embed_model", MODEL) != MODEL:
+        raise ValueError(f"embed_model {kw['embed_model']!r}: only {MODEL} is supported in this version "
+                         "(the index and its stored vectors are built with it)")
     if "stale_after_polls" in raw:
         kw["stale_after_polls"] = _pos(raw["stale_after_polls"], "stale_after_polls", int)
     return Settings(

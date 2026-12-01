@@ -64,9 +64,10 @@ class Retriever:
     The cache is SQLite (WAL) because DuckDB lets only one process open a file for writing. It holds
     query vectors (H5) and whole results, so a replay costs a lookup. Results are cached only for a
     cutoff at or before the index watermark (read at call time), since only those can never change; the
-    key is (cache_salt, model, registry digest, allowlist, ticker, cutoff, view, query, k). A live index
-    only ever appends past its watermark, so that is enough; a research index can be rebuilt or embedded
-    in place, so its key also holds the build time, the vector count at call time and the filings build.
+    key is (cache_salt, model, registry digest, allowlist, ticker, cutoff, view, query, k, filings build).
+    A live index only ever appends past its watermark, so that is enough; a research index can be rebuilt
+    or embedded in place, so its key also holds the build time and the vector count at call time. The
+    ticker in the key is the registry's (a former symbol or another spelling shares the entry).
     `cache_salt` names the configuration (the service passes Settings.version()). search() says whether a
     result is complete.
 
@@ -201,7 +202,9 @@ class Retriever:
         """{"items": [...], "complete": cutoff <= watermark}. Only complete results can never change, so only
         they are cached; a later cutoff is answered from what the index holds now."""
         t0 = time.time()
-        self.registry.get(ticker)  # ValueError for a ticker the registry does not know
+        # ValueError for a ticker the registry does not know; a former symbol ("FB"), any case or a dotted
+        # share class ("brk.b") becomes the registry's ticker before the SQL, the peers, the cache key and the ledger
+        ticker = self.registry.get(ticker).ticker
         if view not in VIEWS:
             raise ValueError(f"unknown view {view!r}")
         cutoff = utc(cutoff)
@@ -213,9 +216,9 @@ class Retriever:
         self._n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if self.dense else 0
         # dense or keyword-only search give different results, so the model slot says which ran
         parts = [self.cache_salt, self.model if self.dense else "keyword-only", self.registry_digest,
-                 self.allowed_key, ticker, cutoff.isoformat(), view, query, k]
+                 self.allowed_key, ticker, cutoff.isoformat(), view, query, k, self.filed]
         if not self.live:  # a research index can be rebuilt or embedded in place: its identity is in the key
-            parts += [self.built_at, self._n_vectors, self.filed]
+            parts += [self.built_at, self._n_vectors]
         key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
         row = self.cache.execute("select items from results where key = ?", [key]).fetchone() if complete else None
         if row:
