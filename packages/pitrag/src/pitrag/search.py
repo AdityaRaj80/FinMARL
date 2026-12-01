@@ -22,7 +22,7 @@ from .entities import Registry
 from .evidence import Ledger, best_span, confidence, flag_conflicts
 from .finance import filings as _filings
 from .finance.numbers import numbers
-from .index import STOPWORDS, TOKEN_RE, connect, utc
+from .index import STOPWORDS, TOKEN_RE, check_schema, connect, utc
 
 K1, B, RRF_K, POOL = 1.2, 0.75, 60, 100
 BGE_QUERY = "Represent this sentence for searching relevant passages: "
@@ -71,7 +71,7 @@ class Retriever:
                 if attempt == 199:
                     raise
                 time.sleep(0.05)
-        meta = dict(self.con.execute("select key, value from meta").fetchall())
+        meta = check_schema(self.con)  # SchemaError for an index built before schema 2: rebuild it
         self.model = meta["embed_model"]
         self.n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if dense else 0
         # every filing check runs against `filings` (None or a missing file: items say "not_checked")
@@ -79,8 +79,10 @@ class Retriever:
         filed = "none"
         if self.filings:
             fc = connect(self.filings, read_only=True)
-            filed = fc.execute("select value from meta where key = 'built_at'").fetchone()[0]
-            fc.close()
+            try:
+                filed = check_schema(fc)["built_at"]
+            finally:
+                fc.close()
         # vectors are added after a build, so their count is part of the version; so is the filings build
         self.version = f"{Path(db).name}|{meta['built_at']}|{self.model}|{self.n_vectors}|filings {filed}"
         self.ledger = Ledger(ledger) if ledger else None

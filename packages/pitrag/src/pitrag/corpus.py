@@ -30,6 +30,26 @@ def text_hash(text: str) -> str:
     return hashlib.sha1(text.encode()).hexdigest()
 
 
+def versioned(docs: pd.DataFrame) -> pd.DataFrame:
+    """Fill the version columns a bulk build needs, keeping any the frame already has (spec §5.3).
+
+    provider: Alpaca rows carry their publisher lower-cased (e.g. "benzinga"), SEC filings "sec",
+    every other source "*" (FNSPID has no per-provider rights). version 1, not backfilled, no fetch time.
+    """
+    docs = docs.copy()
+    if "provider" not in docs:
+        pub = (docs["publisher"].astype("string").str.lower() if "publisher" in docs
+               else pd.Series(pd.NA, index=docs.index, dtype="string"))
+        docs["provider"] = np.where(docs.source.eq("sec"), "sec",
+                                    np.where(docs.source.eq("alpaca") & pub.notna(), pub.fillna("*"), "*"))
+    defaults = {"version": 1, "backfilled": False,
+                "fetched_at": pd.Series(pd.NaT, index=docs.index, dtype="datetime64[ns, UTC]")}
+    for col, value in defaults.items():
+        if col not in docs:
+            docs[col] = value
+    return docs
+
+
 def documents(news: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One document per canonical article, plus its (doc_id, ticker, relevance) rows.
 
