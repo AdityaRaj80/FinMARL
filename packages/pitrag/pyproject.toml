@@ -20,6 +20,9 @@ dependencies = [
   "datasketch>=2.0",
 ]
 
+[project.scripts]
+pitrag = "pitrag.cli:main"
+
 [project.optional-dependencies]
 embed = ["sentence-transformers>=6.3", "torch>=2.13"]
 serve = ["fastapi>=0.165", "uvicorn>=0.55"]
