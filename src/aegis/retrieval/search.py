@@ -49,3 +49,4 @@ class Retriever(_search.Retriever):
         super().__init__(db, cache, ledger, Registry.from_mapping(universe()["universe"], ALIASES),
                          embedder=embedder, dense=dense, filings=filings, allowed=ALLOWED_SOURCES,
                          cutoff_policy=dev_cutoff_policy)
+        self.sector = {t: self.registry.get(t).sector for t in self.registry.tickers}  # {ticker: sector}, as before

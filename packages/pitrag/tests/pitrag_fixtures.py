@@ -1,4 +1,6 @@
-"""Fixture helpers shared by the pitrag tests: a tiny news index with deterministic vectors."""
+"""Helpers shared by the pitrag tests: a tiny news index with deterministic vectors.
+
+A uniquely named module (not conftest) so `import` cannot pick up another directory's conftest."""
 import re
 
 import numpy as np

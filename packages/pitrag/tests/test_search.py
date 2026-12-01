@@ -1,13 +1,17 @@
 import pytest
 
-from conftest import StubEmbedder, article, at, build
+from pitrag_fixtures import StubEmbedder, article, at, build
 from pitrag.entities import Registry
 from pitrag.search import Retriever
 
 REGISTRY = Registry.from_mapping({"Tech": ["AAPL", "MSFT"], "Energy": ["XOM"]}, {"AAPL": "apple", "MSFT": "microsoft"})
 
 
+ALLOWED = [("alpaca", "*")]
+
+
 def retriever(tmp_path, db, **kw):
+    kw.setdefault("allowed", ALLOWED)
     return Retriever(db, tmp_path / "cache.sqlite", tmp_path / "ledger.jsonl", REGISTRY, embedder=StubEmbedder(), **kw)
 
 
@@ -20,7 +24,7 @@ def test_no_policy_means_no_date_wall(tmp_path):
     got = retriever(tmp_path, db).retrieve("AAPL", at("2026-03-04"), "company", "Apple phone")
     assert ids(got) == ["n1"]
     seen = []
-    policed = Retriever(db, tmp_path / "c2.sqlite", None, REGISTRY, embedder=StubEmbedder(),
+    policed = Retriever(db, tmp_path / "c2.sqlite", None, REGISTRY, embedder=StubEmbedder(), allowed=ALLOWED,
                         cutoff_policy=lambda c, holdout: seen.append((c, holdout)))
     policed.retrieve("AAPL", "2026-03-04 22:00Z", "company", "Apple phone", holdout=True)
     assert seen == [(at("2026-03-04"), True)] and str(seen[0][0].tz) == "UTC"
@@ -46,3 +50,17 @@ def test_registry_pattern_keeps_the_one_letter_rule():
     assert reg.digest() != Registry.from_mapping({"Financials": ["C"]}, {"C": "citigroup|citi"}).digest()
     with pytest.raises(ValueError, match="unknown ticker"):
         reg.get("ZZZZ")
+
+
+def test_disallowed_source_never_retrieved(tmp_path):
+    db = build(tmp_path, [article("ok", "2022-01-04", "Apple EPS $1.20 beats"),
+                          article("no", "2022-01-04", "Apple EPS $1.20 beats unlicensed copy", source="scraped")])
+    for allowed in (ALLOWED, ["alpaca"]):
+        got = retriever(tmp_path, db, allowed=allowed).retrieve("AAPL", at("2022-01-05"), "company", "Apple EPS beats", k=20)
+        assert ids(got) == ["ok"]
+
+
+def test_allowed_none_raises(tmp_path):
+    db = build(tmp_path, [article("ok", "2022-01-04", "Apple EPS $1.20 beats")])
+    with pytest.raises(ValueError, match="allowed sources must be given"):
+        retriever(tmp_path, db, allowed=None)

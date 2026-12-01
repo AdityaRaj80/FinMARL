@@ -47,15 +47,18 @@ class Retriever:
     query vectors (H5) and whole results keyed by the corpus version, so a replay costs a lookup.
 
     `registry` supplies tickers, sector peers and issuer names. `allowed` lists the sources cleared for
-    this use (H10); None leaves every source in the index retrievable. Until (source, provider) pairs
-    arrive, a pair is matched on its source alone. `cutoff_policy(cutoff_utc, holdout)` runs before
+    this use (H10) and must be given: None is refused, never read as "everything". Until (source,
+    provider) pairs arrive, a pair is matched on its source alone. `cutoff_policy(cutoff_utc, holdout)` runs before
     every query and raises to refuse a cutoff; None puts no date wall in place.
     """
 
     def __init__(self, db: Path, cache: Path, ledger: Path | None, registry: Registry, embedder=None,
                  dense: bool = True, filings: Path | None = None,
-                 allowed: Iterable[tuple[str, str]] | None = None,
+                 allowed: Iterable[str | tuple[str, str]] | None = None,
                  cutoff_policy: Callable[[pd.Timestamp, bool], None] | None = None):
+        if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
+            raise ValueError("allowed sources must be given (H10)")
+        self.sources = list(dict.fromkeys(a if isinstance(a, str) else a[0] for a in allowed))
         self.con = connect(db, read_only=True)
         self.cache = sqlite3.connect(str(cache), timeout=60, isolation_level=None, check_same_thread=False)
         for attempt in range(200):  # switching to WAL can fail at once, without waiting, while another process sets up
@@ -84,10 +87,6 @@ class Retriever:
         self._embedder = embedder  # tests pass a stub; otherwise loaded on first dense query
         self.registry = registry
         self.cutoff_policy = cutoff_policy
-        if allowed is None:
-            self.sources = [s for (s,) in self.con.execute("select distinct source from docs order by source").fetchall()]
-        else:
-            self.sources = list(dict.fromkeys(a if isinstance(a, str) else a[0] for a in allowed))
 
     # -- query vectors are cached, so replays are exact (H5) --
     def _qvec(self, query: str) -> np.ndarray:
