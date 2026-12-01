@@ -1,6 +1,12 @@
 # AEGIS 3.0: Project Status and Architecture
 
-**PR fix status — 2026-11-29:** Evidence bypasses, a MARL outcome-boundary leak, missing-input lifecycle failures and API/ingestion defects are fixed with regressions. Historical replay/strategy and MARL comparisons elsewhere in this document are archived and superseded, with corrected evaluations pending. M0 is not currently passed. The frozen legacy cohort remains unchanged; held-out experiments were not rerun. See [fixes and local CI](../reports/pr_fixes.md).
+**PR fix status — 2026-11-29:** Evidence bypasses, a MARL outcome-boundary leak, missing-input lifecycle failures and API/ingestion defects are fixed with regressions. See [fixes and local CI](../reports/pr_fixes.md). **Regenerated the same day on the corrected code** ([regeneration](../reports/regeneration.md)):
+- **Step 5 replay:** Sharpe 0.293 against 0.593 for equal weight; 1,148 checks and 46 blocked buys.
+- **Gate M0 fails** on its unchanged rule, so MAPPO is not promoted.
+- **Step 7 and red-team:** unchanged.
+- **Held-out strategy sections (2023, 2024–2026):** still the superseded figures, by choice, and not rerun.
+
+The frozen legacy cohort remains unchanged.
 
 **Status date:** 2026-11-28
 
@@ -34,8 +40,8 @@ All trading is paper trading. There are no broker connections, leverage or short
 | Main forecaster | B0 | **Compared; calibration evaluated, coverage imperfect**; TFT is not promoted | [forecasters.md](../reports/forecasters.md) |
 | News value | N0 | **Primary late-fusion experiment failed**; simpler count/event features remain exploratory | [news.md](../reports/news.md) |
 | RAG reliability | R0 | **Passed on its tests** (33 gate tests; real-data conflict check on 40 events) | [RAG.md](RAG.md) |
-| Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger; 2019–2022 replay reproduces byte for byte | [replay.md](../reports/replay.md) |
-| MARL value | M0 | **Passes the declared rule, not promoted**: MAPPO's lower cost comes from holding less; it fails against the fixed rule scaled to its exposure | [marl.md](../reports/marl.md) |
+| Paper trading and replay | Step 5 | **Done**: frozen limits, fail-safes, hash-chained decision ledger. The corrected 2019–2022 replay reproduces byte for byte (Sharpe 0.29 against 0.59 for equal weight) | [replay.md](../reports/replay.md) |
+| MARL value | M0 | **Failed** (corrected code, purged training): MAPPO is worse than the fixed rule and the heuristic. The fixed rule stays the default | [marl.md](../reports/marl.md) |
 | Continual learning | A0 | **Passes the declared rule, not adopted**: drift retraining beats yearly but not never-retraining, and its promotion test let 3 of 6 sabotaged challengers through | [continual.md](../reports/continual.md) |
 | Public release | D0 | **Not met yet**. Done: API, dashboard, offline-tested live ingestion, four red-team demos held, drafts, release README, and the 2023 and 2024–2026 held-out checks run once (no default changed). Open: live run, video, rights, public release | [SCORECARD.md](SCORECARD.md) |
 
@@ -645,7 +651,7 @@ remains: a figure from an earlier quarter, quoted as background, still counts as
 
 **Done when:** the same inputs always give the same log, and limits can't be bypassed.
 
-### Step 6: MARL (gate M0): done, MAPPO not promoted
+### Step 6: MARL (gate M0): done; M0 failed on the corrected run, MAPPO not promoted
 
 1. Done: build the replay environment and test it with scripted policies (`src/aegis/marl/`, `tests/test_marl.py`).
 2. Done: train the bandit and single PPO first, then IPPO and MAPPO (`scripts/run_marl.py`, 5 seeds each).

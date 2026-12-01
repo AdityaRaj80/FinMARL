@@ -1,6 +1,6 @@
 # Paper-trading replay, 2019–2022 — 2026-11-28
 
-**Review correction — 2026-11-29:** The historical strategy and evidence-check figures below are superseded. Pre-trade validation skipped unchanged desired weights and accepted empty retrieval; both are now fixed and regression-tested. Corrected replay results have not been regenerated because the original local RAG/ledger artifacts are absent. These archived figures do not validate the corrected strategy. See [PR fixes](pr_fixes.md).
+**Regenerated 2026-11-29 with the corrected code.** Aditya's review found that pre-trade validation skipped names whose desired weight was unchanged since the last decision, so a buy blocked once could go through later unchecked, and that an empty retrieval passed as evidence ([PR fixes](pr_fixes.md)). Every positive target is now checked at every decision. The figures below are the corrected run. The superseded run had 683 checks, 34 blocked buys and a Sharpe of 0.297; it is kept, unused, in `data/legacy_2026-11-28_before_pr_fixes/`. The conclusion is unchanged.
 
 Status Step 5. This is a full historical replay of the development folds through the paper-trading engine:
 news, then forecast, then evidence check, signal, hard limits and fail-safes, then the paper trade and the
@@ -25,27 +25,27 @@ retrospectively selected legacy cohort, so these returns are conditional on that
 
 | | Replay | Equal weight, same limits | Cash |
 |---|---:|---:|---:|
-| Annual return | 5.6% | 12.6% | 1.1% |
+| Annual return | 5.5% | 12.6% | 1.1% |
 | Annual volatility | 25.6% | 22.3% | — |
-| Sharpe | 0.30 | 0.59 | — |
+| Sharpe | 0.29 | 0.59 | — |
 | Max drawdown | −47.2% | −35.0% | — |
-| Turnover per year | 38.0× | 0.9× | — |
-| Cost per year | 1.90% | 0.05% | — |
-| Average invested | 68.5% | 99.7% | 0% |
+| Turnover per year | 37.8× | 0.9× | — |
+| Cost per year | 1.89% | 0.05% | — |
+| Average invested | 68.0% | 99.7% | 0% |
 
 | Year | Replay | Equal weight |
 |---|---:|---:|
-| 2019 | 15.1% | 23.6% |
-| 2020 | 2.4% | 13.5% |
+| 2019 | 15.0% | 23.6% |
+| 2020 | 1.8% | 13.5% |
 | 2021 | 21.3% | 33.1% |
-| 2022 | −12.9% | −14.0% |
+| 2022 | −12.7% | −14.0% |
 
-- 202 decisions and 683 evidence checks. On average, 12.5 of 25 names had a positive lower bound.
-- **Fail-safes:** 34 buys were blocked because the evidence was contradicted by the SEC filing. No halts fired:
+- 202 decisions and 1,148 evidence checks. On average, 12.5 of 25 names had a positive lower bound.
+- **Fail-safes:** 46 buys were blocked because the evidence was contradicted by the SEC filing. No halts fired:
   data, news and models were present on every decision day.
-- **Ledger:** 1,213 records (1 run, 202 decisions, 809 fills, 201 outcomes), and the chain is valid.
-- **Determinism:** two runs from commit `45878e4` (both merges, on top of main), each into its own file,
-  produced byte-identical ledgers (sha256 `aa0d9977…6cd6692a95`) and identical summaries. The second run read retrieval results from the cache; RAG's own tests cover fresh
+- **Ledger:** 1,210 records (1 run, 202 decisions, 806 fills, 201 outcomes), and the chain is valid.
+- **Determinism:** two corrected runs from commit `09614a2` (merged main), each into its own file,
+  produced byte-identical ledgers (sha256 `332258c9…68ec55e00`) and identical summaries. The second run read retrieval results from the cache; RAG's own tests cover fresh
   results across processes.
 
 The weekly top-8 rotation trades too much: 38× turnover a year costs 1.9% a year at 5 bps. A real strategy

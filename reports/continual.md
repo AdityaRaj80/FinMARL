@@ -1,6 +1,6 @@
 # Continual learning: gate A0 (status Step 7)
 
-**Review correction — 2026-11-29:** Missing outcomes no longer crash or stall the lifecycle, and scheduled training retries at the next eligible session. New regressions cover missing-input recovery. The fully observed historical figures below were not regenerated and are not claimed as a fresh run of the corrected code. See [PR fixes](pr_fixes.md).
+**Regenerated 2026-11-29 with the corrected code.** Missing outcomes no longer crash or stall the lifecycle, and scheduled training retries at the next eligible session ([PR fixes](pr_fixes.md)). Rerunning `scripts/run_continual.py` on the corrected code reproduced every figure below exactly: the committed `reports/continual/` files are unchanged. The fully observed 2019–2022 history never hit the missing-input cases. The pre-fix registries are kept, unused, in `data/legacy_2026-11-28_before_pr_fixes/`.
 
 **Verdict.** Gate A0 **passes on the letter of the pre-declared rule**: drift-triggered retraining lowers
 the volatility model's QLIKE against yearly retraining, and the 95% interval is above zero. But it shouldn't
