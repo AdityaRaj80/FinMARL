@@ -1,6 +1,6 @@
 # pitrag: a reusable, live, point-in-time evidence engine for stock news
 
-**Date:** 2026-12-01 · **Status:** design, awaiting approval · **Branch:** `docs/pitrag-design`
+**Date:** 2026-12-01 · **Status:** design; owner decisions recorded, awaiting approval · **Branch:** `docs/pitrag-design`
 
 ## 1. Why
 
@@ -224,8 +224,7 @@ reused.
 - **Rights are allowlisted by source and upstream provider**, not by source alone. Every record carries
   `source` (for example `alpaca`) and `provider` (for example `benzinga`, or `fiscal.ai` after Alpaca's
   November 2026 change), and the allowlist key is the pair. Providers not yet cleared in `DATA_RIGHTS.md` are
-  stored and labelled `not yet audited`, and kept out of retrieval and features. See §10 for the owner's
-  decision on the current Alpaca provider.
+  stored but kept out of retrieval and features. Alpaca's current provider, fiscal.ai, is cleared (§10).
 - Each source returns records with `fetched_at_utc`. A source that is off, failing or stale shows that in
   `/health`.
 - **Stale-news fail-safe:** if a source's lag exceeds its threshold, `/health` reports `degraded`. A consumer
@@ -349,9 +348,14 @@ step, with its own protocol committed first.
   `packages/pitrag/LICENSE` (Apache-2.0 text) and declares `license = "Apache-2.0"` in its `pyproject.toml`,
   added in delivery step 2. This covers the package code only. The rest of the FinMARL repo stays unlicensed
   until decided separately, and no data or model weights are covered.
-- **Whether Alpaca's current news provider (fiscal.ai, since November 2026) is cleared for this use.** If it
-  is, it is added to `DATA_RIGHTS.md` and the allowlist. If not, the L0 live run's news comes only from SEC
-  filings and the RSS wire, which weakens the test of the news path.
+- **Alpaca's current news provider (fiscal.ai, since November 2026): cleared by the owner on 2026-12-01.**
+  - It is cleared for the same use as the existing Alpaca news: local, non-commercial research.
+  - In the sources step (§7 step 5), after PR #7 merges, the pair (`alpaca`, `fiscal.ai`) is added to
+    `docs/DATA_RIGHTS.md` and to the allowlist.
+  - The `not yet audited` label stays as a timestamp-quality flag, not a rights flag: fiscal.ai's timing has
+    not been audited the way the Benzinga history was. Fiscal.ai items are retrievable and count towards
+    features and the L0 live run.
+  - Commercial or employer use still needs that provider's own terms checked first.
 
 ## 11. Builder check (2026-12-01)
 
@@ -359,4 +363,4 @@ A fresh reviewer read this document as a builder. It asked six questions:
 - Four are settled above as the assistant's calls: backfill and the watermark on a live index, embedding
   reuse in T4, edit versions, and the forward runner's scope.
 - One is answered from the project: AEGIS's sectors become overrides.
-- One is the owner's: provider rights, in §10.
+- One was the owner's: provider rights. It was decided on 2026-12-01 (§10).
