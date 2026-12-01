@@ -11,6 +11,9 @@ postings so BM25 statistics filter without a join. cid is insertion order, kept
 for tie-breaks. meta holds the watermark (latest availability covered) and the
 index kind. An index without meta.index_kind predates schema 2: check_schema()
 refuses it and asks for a rebuild rather than misreading it.
+
+A live index grows only through append(), always past the watermark, so results at
+cutoffs at or before the watermark never change (G3); set_watermark() advances it.
 """
 import time
 from pathlib import Path
@@ -20,7 +23,8 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 
-from .corpus import versioned
+from .corpus import chunks as doc_chunks
+from .corpus import incremental, versioned
 
 MODEL = "BAAI/bge-base-en-v1.5"   # bake-off winner on 2016-22 earnings events (docs/RAG.md)
 DIM = 768
@@ -61,15 +65,26 @@ def check_schema(con: duckdb.DuckDBPyConnection) -> dict:
     return meta
 
 
+def _postings(where: str) -> str:
+    """Postings for the chunks matching `where`: the same tokens for a bulk build and an append."""
+    return f"""with toks as (select cid, unnest(regexp_extract_all(lower(text), '{TOKEN_RE}')) as term
+                             from chunks where {where}),
+        tf as (select term, cid, count(*)::smallint as tf from toks
+               where length(term) >= 2 and term not in (select term from stopwords) group by term, cid)
+        select tf.term, tf.cid, tf.tf, c.eff_at from tf join chunks c using (cid)"""
+
+
 def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = "research") -> None:
     """(Re)build every table except `vectors`, which is kept and only ever added to.
 
-    News bodies are dropped (the chunks hold them); filings keep theirs for verify().
+    News bodies are dropped (the chunks hold them) except in a live index, where append() needs the
+    recent ones for clusters; filings keep theirs for verify().
     Columns the frames lack get bulk defaults: version 1, provider from corpus.versioned(),
     not backfilled, no fetched_at, no indexed_at (so eff_at == available_at).
     """
     if kind not in KINDS:
         raise ValueError(f"index kind must be one of {KINDS}, not {kind!r}")
+    keep_body = keep_body or kind == "live"
     docs = versioned(docs)
     chunks = chunks.copy()
     if "version" not in chunks:
@@ -95,11 +110,7 @@ def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = 
                greatest(available_at, coalesce(indexed_at::timestamptz, available_at)) as eff_at
         from c order by available_at, chunk_id""")
     con.execute("create or replace table stopwords as select unnest(?) as term", [STOPWORDS])
-    con.execute(f"""create or replace table postings as
-        with toks as (select cid, unnest(regexp_extract_all(lower(text), '{TOKEN_RE}')) as term from chunks),
-        tf as (select term, cid, count(*)::smallint as tf from toks
-               where length(term) >= 2 and term not in (select term from stopwords) group by term, cid)
-        select tf.term, tf.cid, tf.tf, c.eff_at from tf join chunks c using (cid) order by term, cid""")
+    con.execute(f"create or replace table postings as {_postings('true')} order by term, cid")
     # n_terms counts exactly the tokens the postings keep, so BM25 lengths are consistent
     con.execute("""create or replace table chunks as
         select c.*, coalesce(l.n, 0)::integer as n_terms
@@ -111,6 +122,102 @@ def build(docs, tickers, chunks, db: Path, keep_body: bool = False, kind: str = 
                 [time.strftime("%Y-%m-%dT%H:%M:%S"), MODEL, SCHEMA, kind,
                  utc(mark).isoformat() if mark is not None else None])
     con.close()
+
+
+def watermark(con: duckdb.DuckDBPyConnection) -> pd.Timestamp | None:
+    """The latest moment the index covers completely: nothing with eff_at at or before it can still arrive."""
+    row = con.execute("select value from meta where key = 'watermark'").fetchone()
+    return utc(row[0]) if row and row[0] is not None else None
+
+
+def set_watermark(con: duckdb.DuckDBPyConnection, ts) -> None:
+    """Advance the watermark once an ingest has completed up to `ts`. It never moves back."""
+    ts, mark = utc(ts), watermark(con)
+    if mark is not None and ts < mark:
+        raise ValueError(f"watermark only moves forward: {ts.isoformat()} is before {mark.isoformat()}")
+    con.execute("update meta set value = ? where key = 'watermark'", [ts.isoformat()])
+
+
+def append(con: duckdb.DuckDBPyConnection, docs: pd.DataFrame, tickers: pd.DataFrame,
+           vectors: dict[str, np.ndarray], indexed_at: pd.Timestamp) -> int:
+    """Add documents to a live index in one transaction; return the number of chunks added (spec §5.3).
+
+    Templates and clusters come from corpus.incremental, chunks from corpus.chunks. Every chunk gets
+    indexed_at, so eff_at = max(available_at, indexed_at) > watermark: no cutoff at or before the
+    watermark can see the new rows (G3). A chunk is written only with its vector: each text_hash needs one
+    in `vectors` or already stored, else nothing at all is written. A new version of a document carries
+    its version number in `docs`; a (doc_id, version) already present is refused. doc_tickers is not
+    versioned, so ticker rows for a doc_id already in the index are ignored: changing them would change
+    results for cutoffs before the edit.
+    """
+    kind = check_schema(con)["index_kind"]
+    if kind != "live":
+        raise ValueError(f"append needs a live index, not a {kind!r} one: rebuild research indexes with build()")
+    indexed_at, mark = utc(indexed_at), watermark(con)
+    if mark is not None and indexed_at <= mark:
+        raise ValueError(f"indexed_at {indexed_at.isoformat()} is not after the watermark {mark.isoformat()}: "
+                         "the live index never changes its past")
+    docs = versioned(docs)
+    keys = docs[["doc_id", "version"]].astype({"version": int})
+    if keys.duplicated().any():
+        raise ValueError(f"docs repeat a (doc_id, version): {keys[keys.duplicated()].values.tolist()[:5]}")
+    con.register("new_keys", keys)
+    try:
+        clash = con.execute("select doc_id, version from docs semi join new_keys using (doc_id, version)").fetchall()
+    finally:
+        con.unregister("new_keys")
+    if clash:
+        raise ValueError(f"(doc_id, version) already in the index, never rewritten: {clash[:5]}")
+    docs = incremental(con, docs)
+    ch = doc_chunks(docs)
+    if ch.empty:
+        return 0
+    ch["indexed_at"] = indexed_at
+    hashes = sorted(set(ch.text_hash))
+    given = {h: np.asarray(vectors[h], dtype=np.float32).ravel() for h in hashes if h in vectors}
+    if any(v.shape != (DIM,) for v in given.values()):
+        raise ValueError(f"every vector must have {DIM} dimensions")
+    need = [h for h in hashes if h not in given]
+    stored = {r[0] for r in con.execute("select text_hash from vectors where list_contains(?, text_hash)",
+                                        [need]).fetchall()} if need else set()
+    missing = [h for h in need if h not in stored]
+    if missing:
+        raise ValueError(f"{len(missing)} chunk text(s) have no vector, given or stored (e.g. {missing[0]}): "
+                         "a chunk is appended only together with its vector")
+
+    tables = {t: [r[0] for r in con.execute(f"describe {t}").fetchall()] for t in ("docs", "doc_tickers")}
+    d = docs[[c for c in docs.columns if c in tables["docs"]]]
+    t = tickers[tickers.doc_id.isin(docs.doc_id)][[c for c in tickers.columns if c in tables["doc_tickers"]]]
+    b = pa.table({"h": list(given), "vec": pa.FixedSizeListArray.from_arrays(
+        pa.array(np.concatenate(list(given.values())) if given else np.zeros(0, np.float32)), DIM)})
+    frames = {"new_docs": d, "new_tickers": t, "new_chunks": ch, "new_vecs": b}
+    for name, frame in frames.items():
+        con.register(name, frame)
+    con.execute("begin transaction")
+    try:
+        start = con.execute("select coalesce(max(cid), 0) from chunks").fetchone()[0]
+        con.execute(f"insert or ignore into vectors select h, vec::float[{DIM}] from new_vecs")
+        # ticker rows only for doc_ids new to the index (see the docstring), so before docs gains them
+        con.execute("""insert into doc_tickers by name select * from new_tickers
+                       where doc_id not in (select doc_id from docs)""")
+        con.execute("insert into docs by name select * from new_docs")
+        con.execute("""insert into chunks by name
+            select (? + row_number() over (order by available_at, chunk_id))::integer as cid,
+                   * replace (version::integer as version, indexed_at::timestamptz as indexed_at),
+                   greatest(available_at, indexed_at::timestamptz) as eff_at, 0 as n_terms
+            from new_chunks""", [start])
+        con.execute(f"insert into postings {_postings('cid > ?')}", [start])
+        con.execute("""update chunks set n_terms = l.n
+                       from (select cid, sum(tf)::integer as n from postings where cid > ? group by cid) l
+                       where chunks.cid = l.cid""", [start])
+        con.execute("commit")
+    except BaseException:
+        con.execute("rollback")
+        raise
+    finally:
+        for name in frames:
+            con.unregister(name)
+    return len(ch)
 
 
 def import_vectors(old_db: Path, db: Path) -> int:
