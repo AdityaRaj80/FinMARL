@@ -1,8 +1,8 @@
 import json
-import re
 
 import pytest
 
+from pitrag.entities import Registry
 from pitrag.evidence import Ledger, close, validate_citations, verify_ledger
 from pitrag.finance.numbers import numbers
 
@@ -11,13 +11,7 @@ ALIASES = {
     "BAC": "bank of america|bofa", "C": "citigroup|citi", "PFE": "pfizer", "GE": "general electric",
     "BA": "boeing", "MSFT": "microsoft",
 }
-
-
-def name_pattern(ticker: str) -> re.Pattern:
-    """Aliases any case, ticker exact case; a one-letter ticker only as "NYSE: C" or "$C"."""
-    t = re.escape(ticker)
-    sym = rf"(?:(?:NYSE|NASDAQ|Nasdaq):\s*|\$){t}\b" if len(ticker) == 1 else rf"\b{t}\b"
-    return re.compile(rf"(?i:\b(?:{ALIASES.get(ticker, re.escape(ticker.lower()))})\b)|{sym}")
+name_pattern = Registry.from_mapping({"Any": list(ALIASES)}, ALIASES).pattern
 
 
 def item(chunk_id, text, **kw):
