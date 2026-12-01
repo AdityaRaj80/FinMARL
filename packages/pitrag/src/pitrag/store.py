@@ -2,8 +2,9 @@
 
 Raw records live in `root/<source>/<YYYY-MM-DD>.jsonl` (UTC day of fetched_at_utc). Nothing is rewritten:
 every write is an appended, flushed and fsynced line, so a crash loses at most a line being written.
-`root/batches.jsonl` logs `begun` and `committed` lines; a batch with no committed line is pending, and its
-records are already on disk, so a restart can index them again.
+`root/batches.jsonl` logs `begun`, `added` and `committed` lines. `added` is written once add() has put a
+batch's records on disk, so a batch without it never completed its fetch and is no successful fetch. A batch
+with no committed line is pending, and its records are already on disk, so a restart can index them again.
 """
 from __future__ import annotations
 
@@ -83,7 +84,7 @@ class RawStore:
     def add(self, records: Iterable[Record], batch_id: str) -> list[Record]:
         """Store records not seen before, tagged with `batch_id` (begun, not committed, else ValueError).
         A known (source, id) gets a new version only when updated_utc differs from its latest version's."""
-        begun, committed = self._states()
+        begun, committed, _ = self._states()
         if batch_id not in begun or any(c["batch_id"] == batch_id for c in committed):
             raise ValueError(f"batch {batch_id!r} is not open")
         new, out, seen = [], {}, {}
@@ -104,6 +105,7 @@ class RawStore:
             _append(path, lines)  # the index changes only once the lines are on disk
         for path, d in new:
             self._note(d["source"], d["id"], d["version"], d["updated_utc"], path)
+        _append(self.log, [{"batch_id": batch_id, "state": "added"}])  # the fetch's records are all on disk
         return [from_json(d) for _, d in new]
 
     def records(self, ids: Iterable[str]) -> list[Record]:
@@ -118,20 +120,24 @@ class RawStore:
         return bid
 
     def commit_batch(self, batch_id: str, indexed_at) -> None:
-        begun, committed = self._states()
+        begun, committed, _ = self._states()
         if batch_id not in begun or any(c["batch_id"] == batch_id for c in committed):
             raise ValueError(f"batch {batch_id!r} is unknown or already committed")
         _append(self.log, [{"batch_id": batch_id, "state": "committed", "indexed_at": _iso(indexed_at)}])
 
-    def _states(self) -> tuple[dict[str, dict], list[dict]]:
-        begun, committed, done = {}, [], set()
+    def _states(self) -> tuple[dict[str, dict], list[dict], set[str]]:
+        begun, committed, done, added = {}, [], set(), set()
         for d in _read(self.log):
             if d["state"] == "begun":
                 begun[d["batch_id"]] = d
-            elif d["batch_id"] in begun and d["batch_id"] not in done:  # only the first commit counts
+            elif d["batch_id"] not in begun:
+                continue
+            elif d["state"] == "added":
+                added.add(d["batch_id"])
+            elif d["state"] == "committed" and d["batch_id"] not in done:  # only the first commit counts
                 done.add(d["batch_id"])
                 committed.append(d)
-        return begun, committed
+        return begun, committed, added
 
     def _members(self) -> dict[str, list[str]]:
         members: dict[str, list[str]] = {}
@@ -143,26 +149,36 @@ class RawStore:
 
     def pending_batches(self) -> list[dict]:
         """Begun and not committed, each with the ids of the records already stored under it."""
-        begun, committed = self._states()
+        begun, committed, added = self._states()
         done = {c["batch_id"] for c in committed}
         members = self._members()
-        return [{**d, "ids": members.get(b, [])} for b, d in begun.items() if b not in done]
+        return [{**d, "ids": members.get(b, []), "added": b in added} for b, d in begun.items() if b not in done]
 
     def batches(self) -> Iterator[dict]:
-        """Committed batches in commit order, each with the ids of the records added under it and `seq`, its
-        position in the order batches were begun."""
-        begun, committed = self._states()
+        """Committed batches in commit order, each with the ids of the records added under it, `seq` (its
+        position in the order batches were begun) and `added` (add() completed: the fetch fully stored)."""
+        begun, committed, added = self._states()
         members = self._members()
         seq = {b: i for i, b in enumerate(begun)}
         for c in committed:
             b = begun[c["batch_id"]]
             yield {**b, "state": "committed", "indexed_at": c["indexed_at"], "ids": members.get(b["batch_id"], []),
-                   "seq": seq[b["batch_id"]]}
+                   "seq": seq[b["batch_id"]], "added": b["batch_id"] in added}
+
+    def records_by_batch(self) -> dict[str, list[Record]]:
+        """Every stored record grouped by the batch that added it, from one read of the store. Within a batch,
+        records are in store file order (path, then line): the order added when, as in a poll, the batch's
+        records share one source and one fetch day."""
+        out: dict[str, list[Record]] = {}
+        for path in sorted(self.root.glob("*/*.jsonl")):
+            for d in _read(path):
+                if d.get("batch_id"):
+                    out.setdefault(d["batch_id"], []).append(from_json(d))
+        return out
 
     def batch_records(self, batch_id: str) -> list[Record]:
-        """Exactly the records stored under `batch_id` (each id and version it added), in the order added."""
-        return [from_json(d) for path in sorted(self.root.glob("*/*.jsonl")) for d in _read(path)
-                if d.get("batch_id") == batch_id]
+        """Exactly the records stored under `batch_id` (each id and version it added); see records_by_batch."""
+        return self.records_by_batch().get(batch_id, [])
 
 
 class VectorStore:

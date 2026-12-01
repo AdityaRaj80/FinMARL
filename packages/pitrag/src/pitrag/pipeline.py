@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+import duckdb
 import numpy as np
 import pandas as pd
 
@@ -162,9 +163,12 @@ def _apply(con, vstore: VectorStore, records: list[Record], registry: Registry, 
 
 
 def last_success(store: RawStore) -> dict[str, pd.Timestamp]:
-    """Per source name: the fetch time of its latest committed batch."""
+    """Per source name: the fetch time of its latest committed batch whose add() completed. A batch that a
+    crash cut off before its records were all stored is applied by recover() but is no successful fetch."""
     out: dict[str, pd.Timestamp] = {}
     for b in store.batches():
+        if not b["added"]:
+            continue
         t = index.utc(b["fetched_at"])
         if b["source"] not in out or t > out[b["source"]]:
             out[b["source"]] = t
@@ -180,6 +184,31 @@ def watermark_target(settings: Settings, store: RawStore) -> pd.Timestamp | None
     return min(last[n] for n in enabled)
 
 
+def _advance(settings: Settings, store: RawStore, con) -> None:
+    target, mark = watermark_target(settings, store), index.watermark(con)
+    if target is not None and (mark is None or target > mark):
+        index.set_watermark(con, target)
+
+
+def _apply_pending(store: RawStore, vstore: VectorStore, con, registry: Registry, embedder,
+                   at: pd.Timestamp) -> dict[str, str]:
+    """Apply and commit every pending batch, in the order begun, with indexed_at `at` (a batch already
+    appended keeps its own). Returns {source: error} for batches that failed again (left pending)."""
+    failed: dict[str, str] = {}
+    groups = None
+    for b in store.pending_batches():
+        if b["source"] in failed:
+            continue  # keep a source's batches in order: never apply a later one over a failed one
+        try:
+            if groups is None:
+                groups = store.records_by_batch()
+            store.commit_batch(b["batch_id"], _apply(con, vstore, groups.get(b["batch_id"], []), registry,
+                                                     embedder, at))
+        except Exception as e:
+            failed[b["source"]] = f"{type(e).__name__}: {e}"
+    return failed
+
+
 def lookback(settings: Settings, name: str) -> pd.Timedelta:
     if name == "sec":
         return SEC_LOOKBACK
@@ -191,6 +220,9 @@ def poll(settings: Settings, sources, store: RawStore, vstore: VectorStore, con,
          embedder, client, now) -> dict:
     """One poll of every source; returns {source: {"new": n} | {"error": str} | {"off": str}}.
 
+    First, batches left pending by an earlier failure in this process (or a crash) are applied with
+    indexed_at = now, so records the store already holds are never stranded: a refetch would drop them as
+    duplicates. A source whose pending batch fails again is reported as an error and not fetched.
     Per enabled source: fetch [last success - lookback, now], store what is new under a batch, embed and
     append it with indexed_at = now, then commit the batch (an empty fetch commits an empty batch, so the
     source's last success advances). The fetch runs before the batch is begun, so a failed fetch leaves no
@@ -199,12 +231,16 @@ def poll(settings: Settings, sources, store: RawStore, vstore: VectorStore, con,
     """
     now = index.utc(now)
     cfg = {s.name: s for s in settings.sources}
+    stuck = _apply_pending(store, vstore, con, registry, embedder, now)
     last = last_success(store)
     out: dict[str, dict] = {}
     for src in sources:
         name = src.name
         if name not in cfg or not cfg[name].enabled:
             out[name] = {"off": "disabled in settings" if name in cfg else "not in settings"}
+            continue
+        if name in stuck:
+            out[name] = {"error": f"pending batch: {stuck[name]}"}
             continue
         since = last.get(name, now) - lookback(settings, name)
         try:
@@ -226,22 +262,24 @@ def poll(settings: Settings, sources, store: RawStore, vstore: VectorStore, con,
             out[name] = {"new": len(new)}
         except Exception as e:  # our own store or index: the batch stays pending for recover()
             out[name] = {"error": f"{type(e).__name__}: {e}"}
-    target, mark = watermark_target(settings, store), index.watermark(con)
-    if target is not None and (mark is None or target > mark):
-        index.set_watermark(con, target)
+    _advance(settings, store, con)
     return out
 
 
-def recover(store: RawStore, vstore: VectorStore, con, registry: Registry, embedder, now=None) -> int:
+def recover(store: RawStore, vstore: VectorStore, con, registry: Registry, embedder, now=None,
+            settings: Settings | None = None) -> int:
     """Apply every pending batch once, in the order begun, with indexed_at = the recovery time (`now`, else
-    the clock); a batch already appended keeps the time it was indexed at. Run before the first poll.
-    Returns the number of batches committed."""
-    pending = store.pending_batches()
-    for b in pending:
-        at = index.utc(now) if now is not None else pd.Timestamp.now(tz="UTC")
-        store.commit_batch(b["batch_id"], _apply(con, vstore, store.batch_records(b["batch_id"]), registry,
-                                                 embedder, at))
-    return len(pending)
+    the clock); a batch already appended keeps the time it was indexed at. Run before the first poll (poll()
+    also does it). With `settings`, the watermark then advances by the poll rule, so a rebuild right after
+    agrees with the live index. Returns the number of pending batches; raises if any failed again."""
+    at = index.utc(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    n = len(store.pending_batches())
+    failed = _apply_pending(store, vstore, con, registry, embedder, at)
+    if settings is not None:
+        _advance(settings, store, con)
+    if failed:
+        raise RuntimeError(f"pending batches failed again: {failed}")
+    return n
 
 
 def rebuild(settings: Settings, store: RawStore, vstore: VectorStore, db: Path, registry: Registry) -> None:
@@ -255,8 +293,9 @@ def rebuild(settings: Settings, store: RawStore, vstore: VectorStore, db: Path, 
     con = index.connect(db)
     try:
         batches = sorted(store.batches(), key=lambda b: (index.utc(b["indexed_at"]), b["seq"]))
+        groups = store.records_by_batch()
         for b in batches:
-            _apply(con, vstore, store.batch_records(b["batch_id"]), registry, None, index.utc(b["indexed_at"]))
+            _apply(con, vstore, groups.get(b["batch_id"], []), registry, None, index.utc(b["indexed_at"]))
         target = watermark_target(settings, store)
         if target is not None:
             index.set_watermark(con, target)
@@ -271,19 +310,23 @@ def backfill(settings: Settings, source, since, until, research_root: Path, db: 
     Provider time (to_frames(research=True)), every row backfilled. Stored vectors (`vstore`, default the
     one in settings.data_dir) are reused; the rest are embedded with `embedder` when given, else with
     index.embed (GPU if present), and stored back. The live index and live raw store are never touched; a
-    `db` that is a live index is refused.
+    `db` that exists and is not a research index (a live index, an older schema, any other file) is refused
+    before anything is fetched or written.
     """
     db, now = Path(db), pd.Timestamp.now(tz="UTC")
     if db.exists():
-        con = index.connect(db, read_only=True)
+        kind = None
         try:
-            kind = index.check_schema(con)["index_kind"]
-        except index.SchemaError:
-            kind = None
-        finally:
-            con.close()
-        if kind == "live":
-            raise ValueError(f"{db} is a live index: backfill builds research indexes only")
+            con = index.connect(db, read_only=True)
+            try:
+                kind = index.check_schema(con)["index_kind"]
+            finally:
+                con.close()
+        except (index.SchemaError, duckdb.Error):
+            pass
+        if kind != "research":
+            raise ValueError(f"{db} exists and is not a research index ({kind or 'unknown'}): "
+                             "backfill never overwrites it (a live index is never rebuilt from provider time)")
     store = RawStore(research_root)
     if client is None:
         import httpx
@@ -294,7 +337,7 @@ def backfill(settings: Settings, source, since, until, research_root: Path, db: 
     bid = store.begin_batch(source.name, now)
     new = store.add([_refetched(r, now) for r in records], bid)
     store.commit_batch(bid, now)
-    everything = [r for b in [*store.batches(), *store.pending_batches()] for r in store.batch_records(b["batch_id"])]
+    everything = [r for rs in store.records_by_batch().values() for r in rs]
     docs, tickers = to_frames(everything, registry, research=True)
     docs = _bulk_flags(docs)
     ch = _chunks(docs)

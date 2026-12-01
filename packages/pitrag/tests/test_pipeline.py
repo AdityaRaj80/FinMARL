@@ -287,6 +287,109 @@ def test_backfill_uses_provider_time_and_separate_index(tmp_path):
         index.append(rcon, docs, tickers, {}, T0 + pd.Timedelta(days=1))
     rcon.close()
     env.con.close()
-    with pytest.raises(ValueError, match="live"):
+    with pytest.raises(ValueError, match="not a research index"):
         pipeline.backfill(s, FakeSource("alpaca", [history]), pub, pub, research_root, env.db, REGISTRY,
                           StubEmbedder())  # refuses to build over a live index
+
+
+def test_failed_index_step_recovered_by_next_poll(tmp_path):
+    env = Env(tmp_path)
+    s = settings(tmp_path)
+    r1 = rec("alp:1", T0 - pd.Timedelta(minutes=5), "Apple iPhone sales rise",
+             body="Apple said iPhone sales rose sharply in China this quarter.")
+
+    class Broken(StubEmbedder):
+        def encode(self, text, **kw):
+            raise RuntimeError("no model")
+
+    env.embedder = Broken()
+    out = env.poll(s, [FakeSource("alpaca", [[r1]]), FakeSource("sec", [[]])], T0)
+    assert out["alpaca"] == {"error": "RuntimeError: no model"}
+    assert index.watermark(env.con) is None  # the failed batch is not a successful fetch
+    env.embedder = StubEmbedder()
+    t1 = T0 + pd.Timedelta(minutes=10)
+    out = env.poll(s, [FakeSource("alpaca", [[r1]]), FakeSource("sec", [[]])], t1)  # same process, r1 again
+    assert out["alpaca"] == {"new": 0}  # r1 is a duplicate now, but the pending batch was applied first
+    assert env.store.pending_batches() == []
+    assert index.watermark(env.con) == t1
+    r = retriever(tmp_path, env.con, "c.sqlite")
+    assert [i["doc_id"] for i in r.retrieve("AAPL", t1, "company", "iPhone sales")][:1] == ["alp:1"]
+    assert r.retrieve("AAPL", t1 - pd.Timedelta(seconds=1), "company", "iPhone sales") == []  # indexed at t1
+
+
+def test_recover_advances_watermark_and_unadded_batch_is_no_success(tmp_path):
+    env = Env(tmp_path)
+    s = settings(tmp_path)
+    env.poll(s, [FakeSource("alpaca", [[]]), FakeSource("sec", [[]])], T0)
+    t1 = T0 + pd.Timedelta(minutes=10)
+    env.store.begin_batch("sec", t1)  # a crash before store.add completed: nothing was added
+    bid = env.store.begin_batch("alpaca", t1)
+    env.store.add([replace(rec("alp:1", t1 - pd.Timedelta(minutes=1), "Apple iPhone sales rise"),
+                           fetched_at_utc=t1)], bid)  # added, then a crash before the index step
+    t2 = T0 + pd.Timedelta(minutes=11)
+    pipeline.recover(env.store, env.vstore, env.con, REGISTRY, env.embedder, now=t2, settings=s)
+    assert env.store.pending_batches() == []
+    assert pipeline.last_success(env.store) == {"alpaca": t1, "sec": T0}  # the un-added sec batch does not count
+    assert index.watermark(env.con) == T0
+    env.con.close()
+    db2 = env.root / "rebuilt.duckdb"
+    pipeline.rebuild(s, env.store, env.vstore, db2, REGISTRY)
+    con = index.connect(db2)
+    assert index.watermark(con) == T0
+
+
+def test_backfill_refuses_a_file_that_is_not_a_research_index(tmp_path):
+    s = settings(tmp_path)
+    bad = tmp_path / "other.duckdb"
+    con = index.connect(bad)
+    con.execute("create table t as select 1 as x")
+    con.close()
+    before = bad.read_bytes()
+    src = FakeSource("alpaca", [[rec("alp:h1", pd.Timestamp("2018-03-01", tz="UTC"), "Apple record quarter")]])
+    with pytest.raises(ValueError, match="not a research index"):
+        pipeline.backfill(s, src, pd.Timestamp("2018-01-01", tz="UTC"), pd.Timestamp("2018-12-31", tz="UTC"),
+                          tmp_path / "research", bad, REGISTRY, StubEmbedder())
+    assert bad.read_bytes() == before and src.calls == [] and not (tmp_path / "research").exists()
+
+
+def test_rebuild_equals_incremental_after_commit_crash(tmp_path, monkeypatch):
+    rng = np.random.default_rng(11)
+    env = Env(tmp_path)
+    s = settings(tmp_path)
+    polls = _random_polls(rng, n_polls=4)
+    alp = FakeSource("alpaca", [a for _, a, _ in polls])
+    sec = FakeSource("sec", [x for _, _, x in polls])
+    real = RawStore.commit_batch
+
+    def flaky(self, batch_id, indexed_at):  # poll 2: alpaca's commit line is lost after its append
+        if index.utc(indexed_at) == polls[1][0] and not getattr(flaky, "done", False):
+            flaky.done = True
+            raise OSError("disk")
+        return real(self, batch_id, indexed_at)
+
+    monkeypatch.setattr(RawStore, "commit_batch", flaky)
+    for i, (now, _, _) in enumerate(polls):
+        out = env.poll(s, [alp, sec], now)
+        if i == 1:
+            assert out["alpaca"] == {"error": "OSError: disk"}
+    monkeypatch.undo()
+    env.store = RawStore(env.root / "raw")
+    pipeline.recover(env.store, env.vstore, env.con, REGISTRY, env.embedder,
+                     now=polls[-1][0] + pd.Timedelta(minutes=1), settings=s)
+    assert env.store.pending_batches() == []
+    db2 = tmp_path / "rebuilt.duckdb"
+    pipeline.rebuild(s, env.store, env.vstore, db2, REGISTRY)
+    con2 = index.connect(db2)
+    assert index.watermark(con2) == index.watermark(env.con)
+    a, b = retriever(tmp_path, env.con, "a.sqlite"), retriever(tmp_path, con2, "b.sqlite")
+    views = ("company", "event", "market", "analog")
+    queries = ("Apple iPhone sales outlook", "Microsoft cloud revenue", "EPS beats guidance", "Revised outlook")
+    cutoffs = [T0 + pd.Timedelta(minutes=m) for m in (-30, 0, 5, 10, 15, 20, 25, 30, 35, 60)]
+    n_items = 0
+    for i in range(30):
+        t = str(rng.choice(["AAPL", "MSFT"]))
+        x = a.search(t, cutoffs[i % len(cutoffs)], views[i % 4], queries[i % 4], k=20)
+        y = b.search(t, cutoffs[i % len(cutoffs)], views[i % 4], queries[i % 4], k=20)
+        assert json.dumps(x, sort_keys=True) == json.dumps(y, sort_keys=True)
+        n_items += len(x["items"])
+    assert n_items > 0
