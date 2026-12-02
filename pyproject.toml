@@ -4,5 +4,5 @@ version = "0.1.0"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "scripts"]
-testpaths = ["tests"]
+pythonpath = ["src", "scripts", "packages/pitrag/src"]
+testpaths = ["tests", "packages/pitrag/tests"]

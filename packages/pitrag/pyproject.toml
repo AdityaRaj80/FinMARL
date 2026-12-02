@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pitrag"
+version = "0.1.0"
+description = "Point-in-time retrieval-augmented generation for financial news and filings."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+  "duckdb>=1.5",
+  "numpy>=2.4",
+  "pandas>=3.0",
+  "pyarrow>=25",
+  "pyyaml>=6",
+  "httpx>=0.29",
+  "datasketch>=2.0",
+]
+
+[project.optional-dependencies]
+embed = ["sentence-transformers>=6.3", "torch>=2.13"]
+serve = ["fastapi>=0.165", "uvicorn>=0.55"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
