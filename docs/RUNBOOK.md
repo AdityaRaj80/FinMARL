@@ -752,3 +752,18 @@ is unchanged. No live feeds were contacted and no licensed inputs are committed.
   This is data handling, not a rule change, and has a test.
 - **Pass 2's ledger is superseded:** moved, not deleted, to `data/forward/ledgers/superseded/`. Its 27 Nov trades
   would only have executed at the 30 Nov open, so no forward trade was affected. Pass 3 runs on the fixed code.
+
+## 2026-12-02 — Publish the MARL models (branch `sussiboisource/marl-models`)
+
+- **Ask:** the user asked to push `data/rag`, `data/marl` and `data/live`. Only the MARL models are published,
+  because the repo is public:
+  - `data/rag` (18 GB) and `data/live` hold licensed news text, which the rights register keeps out of Git;
+  - most of `data/rag` is also over GitHub's 100 MB file limit;
+  - the rest of `data/marl` carries per-article retrieval data.
+- **Committed:** `data/marl/models/`, force-added because `data/` stays ignored. That's the 15 PPO, IPPO and
+  MAPPO weights, `bandit.npy`, `heuristic.json` and `training_manifest.json` (protocol `marl-purged-outcomes-v1`):
+  about 4 MB, our own weights, holding no third-party text.
+- **Still valid on `main`:** the code files the training record fingerprints are unchanged between PR #6 and
+  `main` (`0439fcb`).
+- **Limit:** `run_marl.py --eval` still needs the local MARL inputs (`data/marl/*.parquet`), which aren't
+  published. Without them, the training-record check can't recompute its input hash.
