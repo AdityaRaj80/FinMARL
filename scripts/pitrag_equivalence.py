@@ -104,7 +104,11 @@ def main(argv=None) -> int:
     picked = sample(records, a.n)
     with tempfile.TemporaryDirectory() as tmp:  # a fresh cache: nothing is answered from an earlier run
         r = Retriever(db=Path(a.db), cache=Path(tmp) / "cache.sqlite", ledger=None)
-        out = compare(picked, r)
+        try:
+            out = compare(picked, r)
+        finally:  # Windows cannot delete the temp dir while the cache or index file is open
+            r.cache.close()
+            r.con.close()
     text = render(out, len(records), sum(bool(x.get("cached")) for x in records))
     Path(a.report).parent.mkdir(parents=True, exist_ok=True)
     Path(a.report).write_text(text, encoding="utf-8")
