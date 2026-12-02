@@ -64,3 +64,15 @@ def test_allowed_none_raises(tmp_path):
     db = build(tmp_path, [article("ok", "2022-01-04", "Apple EPS $1.20 beats")])
     with pytest.raises(ValueError, match="allowed sources must be given"):
         retriever(tmp_path, db, allowed=None)
+
+
+def test_provider_pair_allowlist(tmp_path):
+    db = build(tmp_path, [article("a", "2022-01-04", "Apple EPS $1.20 beats", publisher="Fiscal.ai"),
+                          article("b", "2022-01-04", "Apple EPS $1.20 beats again", publisher="Unknown"),
+                          article("c", "2022-01-04", "Apple EPS $1.20 beats thrice", publisher="Benzinga")])
+    q = lambda allowed: ids(retriever(tmp_path, db, allowed=allowed).retrieve(
+        "AAPL", at("2022-01-05"), "company", "Apple EPS beats", k=20))
+    assert q([("alpaca", "fiscal.ai")]) == ["a"]
+    assert sorted(q([("alpaca", "fiscal.ai"), ("alpaca", "benzinga")])) == ["a", "c"]
+    assert sorted(q([("alpaca", "*")])) == ["a", "b", "c"] == sorted(q(["alpaca"]))
+    assert q([("fnspid", "*")]) == []
