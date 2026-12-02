@@ -1,7 +1,9 @@
 """Canonical news rows -> point-in-time RAG documents and chunks (docs/RAG.md §3).
 
-Pure functions on DataFrames. Every rule that touches time looks only backwards:
-the edit rule (H3), template flags and story clusters (H4).
+Pure functions on DataFrames, except incremental(), which also reads the index. Every rule
+that touches time looks only backwards: the edit rule (H3), template flags and story clusters (H4).
+Bulk and incremental share one order, (available_at, doc_id, version), so appending documents in
+availability order gives the same flags and clusters as a bulk build over all of them.
 """
 import hashlib
 import html
@@ -30,6 +32,26 @@ def text_hash(text: str) -> str:
     return hashlib.sha1(text.encode()).hexdigest()
 
 
+def versioned(docs: pd.DataFrame) -> pd.DataFrame:
+    """Fill the version columns a bulk build needs, keeping any the frame already has (spec §5.3).
+
+    provider: Alpaca rows carry their publisher lower-cased (e.g. "benzinga"), SEC filings "sec",
+    every other source "*" (FNSPID has no per-provider rights). version 1, not backfilled, no fetch time.
+    """
+    docs = docs.copy()
+    if "provider" not in docs:
+        pub = (docs["publisher"].astype("string").str.lower() if "publisher" in docs
+               else pd.Series(pd.NA, index=docs.index, dtype="string"))
+        docs["provider"] = np.where(docs.source.eq("sec"), "sec",
+                                    np.where(docs.source.eq("alpaca") & pub.notna(), pub.fillna("*"), "*"))
+    defaults = {"version": 1, "backfilled": False,
+                "fetched_at": pd.Series(pd.NaT, index=docs.index, dtype="datetime64[ns, UTC]")}
+    for col, value in defaults.items():
+        if col not in docs:
+            docs[col] = value
+    return docs
+
+
 def documents(news: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One document per canonical article, plus its (doc_id, ticker, relevance) rows.
 
@@ -55,11 +77,63 @@ def documents(news: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     docs["available_at"] = docs.eligible_at.where(~late_edit, docs.edit_available_at)
     docs = docs[docs.available_at.notna()].drop(columns="edit_available_at")
     docs = docs.sort_values(["available_at", "doc_id"]).reset_index(drop=True)
-    shape = docs.headline.str.lower().str.replace(r"\d+(\.\d+)?", "#", regex=True).str.replace(r"[^a-z# ]", "", regex=True).str.strip()
-    docs["template"] = shape.groupby(shape).cumcount() >= TEMPLATE_PRIOR
-    docs["suspicious_instruction"] = (docs.headline + " " + docs.body).str.contains(INJECTION)
+    docs["template"] = templates(docs.headline)
+    docs["suspicious_instruction"] = suspicious(docs)
     docs["cluster_id"] = clusters(docs)
     return docs, tickers[tickers.doc_id.isin(docs.doc_id)].reset_index(drop=True)
+
+
+def templates(headlines: pd.Series) -> pd.Series:
+    """In row order: True where the headline's shape (figures masked) was seen TEMPLATE_PRIOR times before."""
+    shape = (headlines.str.lower().str.replace(r"\d+(\.\d+)?", "#", regex=True)
+             .str.replace(r"[^a-z# ]", "", regex=True).str.strip())
+    return shape.groupby(shape).cumcount() >= TEMPLATE_PRIOR
+
+
+def suspicious(docs: pd.DataFrame) -> pd.Series:
+    body = docs["body"].fillna("") if "body" in docs else ""
+    return (docs.headline + " " + body).str.contains(INJECTION)
+
+
+def incremental(con, docs: pd.DataFrame) -> pd.DataFrame:
+    """Set `template`, `cluster_id` and `suspicious_instruction` on documents about to be appended.
+
+    Reads only rows already in the index plus earlier rows of `docs`, in the bulk order
+    (available_at, doc_id, version), so the result equals a bulk build over everything. Indexed rows
+    keep their stored cluster ids. Clusters need the bodies of the last CLUSTER_DAYS, which live
+    indexes keep (index.build keeps bodies for kind "live").
+    """
+    order = ["available_at", "doc_id", "version"]
+    docs = versioned(docs).drop(columns=["template", "cluster_id"], errors="ignore")
+    docs = docs.sort_values(order).reset_index(drop=True)
+    docs["body"] = docs["body"].fillna("") if "body" in docs else ""
+    if docs.empty:
+        return docs.assign(template=False, cluster_id="", suspicious_instruction=False)
+    since = docs.available_at.min() - pd.Timedelta(days=CLUSTER_DAYS)
+    if "body" not in {r[0] for r in con.execute("describe docs").fetchall()}:
+        if con.execute("select count(*) from docs where available_at >= ?", [since]).fetchone()[0]:
+            raise ValueError("incremental clusters need document bodies, which only live indexes keep")
+        body = "''"
+    else:
+        body = "coalesce(body, '')"
+    prior = con.execute(f"""select doc_id, version, available_at, headline, cluster_id,
+                                   case when available_at >= $since then {body} else '' end as body
+                            from docs where available_at <= $last""",
+                        {"since": since, "last": docs.available_at.max()}).df()
+    prior["available_at"] = prior.available_at.astype(docs.available_at.dtype)
+    rows = pd.concat([prior.assign(new=False),
+                      docs[order + ["headline", "body"]].assign(cluster_id=None, new=True)], ignore_index=True)
+    rows = rows.sort_values(order, kind="stable").reset_index(drop=True)
+    rows["template"] = templates(rows.headline)
+    recent = rows[rows.available_at >= since]
+    rows.loc[recent.index, "cluster_id"] = _cluster_ids(
+        list(zip(recent.doc_id, recent.version)), _names(recent.doc_id, recent.version), recent.available_at,
+        recent.headline, recent.body, [None if n else c for n, c in zip(recent.new, recent.cluster_id)])
+    new = rows[rows.new].reset_index(drop=True)  # same order as docs
+    docs["template"] = new.template.astype(bool).to_numpy()
+    docs["cluster_id"] = new.cluster_id.astype(str).to_numpy()
+    docs["suspicious_instruction"] = suspicious(docs)
+    return docs
 
 
 def _shingles(text: str) -> list[bytes]:
@@ -69,19 +143,34 @@ def _shingles(text: str) -> list[bytes]:
 
 def clusters(docs: pd.DataFrame) -> list[str]:
     """H4: in availability order, join the cluster of the earliest similar article from the last CLUSTER_DAYS."""
+    names = _names(docs.doc_id, docs.version) if "version" in docs else list(docs.doc_id)
+    return _cluster_ids(list(docs.doc_id), names, docs.available_at, docs.headline, docs.body, [None] * len(docs))
+
+
+def _names(doc_ids, versions) -> list[str]:
+    """The name of a cluster a document starts: its doc_id, or `doc@vN` for version N >= 2, so an edit that
+    starts its own cluster never shares a name with the original's."""
+    return [d if int(v) == 1 else f"{d}@v{int(v)}" for d, v in zip(doc_ids, versions)]
+
+
+def _cluster_ids(keys, names, times, headlines, bodies, fixed) -> list[str]:
+    """Rows in availability order. A row with a `fixed` cluster id (already indexed) keeps it and is only a
+    match for later rows; any other row joins the cluster of the earliest similar row within CLUSTER_DAYS
+    (ties broken on the key), or starts one under its own name, so ids never depend on batch boundaries."""
     from datasketch import MinHash, MinHashLSH
 
     lsh = MinHashLSH(threshold=CLUSTER_SIM, num_perm=NUM_PERM)
     seen, out = {}, []
     window = pd.Timedelta(days=CLUSTER_DAYS)
-    sigs = MinHash.generator((_shingles(h + " " + b[:600]) for h, b in zip(docs.headline, docs.body)),
+    sigs = MinHash.generator((_shingles(h + " " + b[:600]) for h, b in zip(headlines, bodies)),
                              num_perm=NUM_PERM, seed=1)
-    for doc_id, t, m in zip(docs.doc_id, docs.available_at, sigs):
-        near = sorted((seen[d][0], d) for d in lsh.query(m) if t - seen[d][0] <= window)
-        cid = seen[near[0][1]][1] if near else doc_id
-        seen[doc_id] = (t, cid)
+    for key, name, t, m, cid in zip(keys, names, times, sigs, fixed):
+        if cid is None:
+            near = sorted((seen[d][0], d) for d in lsh.query(m) if t - seen[d][0] <= window)
+            cid = seen[near[0][1]][1] if near else name
+        seen[key] = (t, cid)
         out.append(cid)
-        lsh.insert(doc_id, m)
+        lsh.insert(key, m)
     return out
 
 
@@ -99,15 +188,22 @@ def split_body(body: str) -> list[str]:
 
 
 def chunks(docs: pd.DataFrame) -> pd.DataFrame:
-    """A headline chunk per document, then body chunks prefixed with the headline. Same availability."""
+    """A headline chunk per document, then body chunks prefixed with the headline. Same availability.
+
+    Version 1 (or no version column) keeps the ids `doc#h`, `doc#b0`; version v >= 2 gives `doc@v2#h`,
+    `doc@v2#b0`, so bulk builds and appends give every version's chunks the same, distinct ids. The
+    `version` column is returned only when docs has one; otherwise index.build maps it from the docs.
+    """
     out = []
-    for r in docs.itertuples(index=False):
+    versions = docs["version"].astype(int) if "version" in docs else pd.Series(1, index=docs.index)
+    for r, v in zip(docs.itertuples(index=False), versions):
+        base = r.doc_id if v == 1 else f"{r.doc_id}@v{v}"
         head = f"{r.tickers} | {r.published_utc:%Y-%m-%d} | {r.publisher} | {r.headline}"
         if r.summary and r.summary != r.headline:
             head += f" | {r.summary}"
-        out.append((f"{r.doc_id}#h", r.doc_id, "headline", head, r.available_at, r.cluster_id))
+        out.append((f"{base}#h", r.doc_id, v, "headline", head, r.available_at, r.cluster_id))
         for i, c in enumerate(split_body(r.body) if len(r.body) > 50 else []):
-            out.append((f"{r.doc_id}#b{i}", r.doc_id, "body", f"{r.headline} — {c}", r.available_at, r.cluster_id))
-    df = pd.DataFrame(out, columns=["chunk_id", "doc_id", "kind", "text", "available_at", "cluster_id"])
+            out.append((f"{base}#b{i}", r.doc_id, v, "body", f"{r.headline} — {c}", r.available_at, r.cluster_id))
+    df = pd.DataFrame(out, columns=["chunk_id", "doc_id", "version", "kind", "text", "available_at", "cluster_id"])
     df["text_hash"] = df.text.map(text_hash)
-    return df
+    return df if "version" in docs else df.drop(columns="version")

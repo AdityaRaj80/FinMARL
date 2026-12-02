@@ -1,8 +1,8 @@
 """SEC 8-K Item 2.02 earnings releases as an independent check on news numbers (docs/RAG.md §6).
 
 A filing is available at the first 17:00 New York decision after its EDGAR acceptance,
-the same rule as news. verify() only reads filings available at the cutoff, so a later
-release can never confirm or refute a claim.
+the same rule as news. verify() only reads filings whose effective availability (eff_at)
+is at or before the cutoff, so a later release can never confirm or refute a claim.
 """
 import re
 
@@ -84,11 +84,16 @@ def verify(items: list[dict], ticker: str, cutoff, db) -> dict:
     """
     cutoff = utc(cutoff)
     con = connect(db, read_only=True)
-    row = con.execute("""select d.doc_id, d.url, d.available_at, d.body
-                         from docs d join doc_tickers t using (doc_id)
-                         where t.ticker = ? and d.available_at <= ? and d.available_at > ?
-                         order by d.available_at desc, d.doc_id limit 1""",
-                      [ticker, cutoff, cutoff - MAX_AGE]).fetchone()
+    # a filing is available once all its chunks are (eff_at, spec §5.3); each filing counts in its latest
+    # version available at the cutoff
+    row = con.execute("""with e as (select doc_id, version, max(eff_at) as eff_at from chunks group by doc_id, version
+                                    having max(eff_at) <= ?),
+                              latest as (select doc_id, max(version) as version from e group by doc_id)
+                         select d.doc_id, d.url, e.eff_at, d.body
+                         from docs d join latest using (doc_id, version) join e using (doc_id, version)
+                         where d.doc_id in (select doc_id from doc_tickers where ticker = ?) and e.eff_at > ?
+                         order by e.eff_at desc, d.doc_id limit 1""",
+                      [cutoff, ticker, cutoff - MAX_AGE]).fetchone()
     con.close()
     if row is None:
         for it in items:
