@@ -45,15 +45,29 @@ def terms(text: str) -> list[str]:
     return sorted({t for t in _TOKEN.findall(text.lower()) if len(t) >= 2 and t not in _STOP})
 
 
+def allowlist(allowed) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """(pairs as given, sources allowed for every provider, exact "source|provider" keys) for an allowlist of
+    (source, provider) pairs (a bare string means (source, "*")). None is refused (H10: fail closed)."""
+    if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
+        raise ValueError("allowed sources must be given (H10)")
+    allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
+    if any('|' in part for a in allowed for part in a):
+        raise ValueError("'|' is not allowed in a source or provider name")
+    any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
+    pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs
+    return allowed, any_provider, pairs
+
+
 class Retriever:
     """Many Retrievers, in one process or several, may share the index, the cache and the ledger.
 
     The cache is SQLite (WAL) because DuckDB lets only one process open a file for writing. It holds
     query vectors (H5) and whole results, so a replay costs a lookup. Results are cached only for a
     cutoff at or before the index watermark (read at call time), since only those can never change; the
-    key is (cache_salt, model, registry digest, allowlist, ticker, cutoff, view, query, k). A live index
-    only ever appends past its watermark, so that is enough; a research index can be rebuilt or embedded
-    in place, so its key also holds the build time, the vector count at call time and the filings build.
+    key is (cache_salt, model, registry digest, allowlist, ticker, cutoff, view, query, k, filings build).
+    A live index only ever appends past its watermark, so that is enough; a research index can be rebuilt
+    or embedded in place, so its key also holds the build time and the vector count at call time. The
+    ticker in the key is the registry's (a former symbol or another spelling shares the entry).
     `cache_salt` names the configuration (the service passes Settings.version()). search() says whether a
     result is complete.
 
@@ -72,14 +86,8 @@ class Retriever:
                  allowed: Iterable[str | tuple[str, str]] | None = None,
                  cutoff_policy: Callable[[pd.Timestamp, bool], None] | None = None,
                  cache_salt: str = "", con: duckdb.DuckDBPyConnection | None = None):
-        if allowed is None:  # fail closed: no allowlist means nothing has rights cleared
-            raise ValueError("allowed sources must be given (H10)")
-        allowed = [(a, "*") if isinstance(a, str) else tuple(a) for a in allowed]
-        if any('|' in part for a in allowed for part in a):
-            raise ValueError("'|' is not allowed in a source or provider name")
+        allowed, self.any_provider, self.pairs = allowlist(allowed)
         self.sources = list(dict.fromkeys(a[0] for a in allowed))  # every source named by some pair
-        self.any_provider = sorted({s for s, p in allowed if p == "*"})  # sources allowed for every provider
-        self.pairs = sorted({f"{s}|{p}" for s, p in allowed if p != "*"})  # exact (source, provider) pairs
         self.allowed_key = sorted(set(allowed))  # H10: different allowlists never share cached results
         self.con = con if con is not None else connect(db, read_only=True)
         self.cache_salt = cache_salt
@@ -194,7 +202,9 @@ class Retriever:
         """{"items": [...], "complete": cutoff <= watermark}. Only complete results can never change, so only
         they are cached; a later cutoff is answered from what the index holds now."""
         t0 = time.time()
-        self.registry.get(ticker)  # ValueError for a ticker the registry does not know
+        # ValueError for a ticker the registry does not know; a former symbol ("FB"), any case or a dotted
+        # share class ("brk.b") becomes the registry's ticker before the SQL, the peers, the cache key and the ledger
+        ticker = self.registry.get(ticker).ticker
         if view not in VIEWS:
             raise ValueError(f"unknown view {view!r}")
         cutoff = utc(cutoff)
@@ -206,9 +216,9 @@ class Retriever:
         self._n_vectors = self.con.execute("select count(*) from vectors").fetchone()[0] if self.dense else 0
         # dense or keyword-only search give different results, so the model slot says which ran
         parts = [self.cache_salt, self.model if self.dense else "keyword-only", self.registry_digest,
-                 self.allowed_key, ticker, cutoff.isoformat(), view, query, k]
+                 self.allowed_key, ticker, cutoff.isoformat(), view, query, k, self.filed]
         if not self.live:  # a research index can be rebuilt or embedded in place: its identity is in the key
-            parts += [self.built_at, self._n_vectors, self.filed]
+            parts += [self.built_at, self._n_vectors]
         key = hashlib.sha256(json.dumps(parts).encode()).hexdigest()
         row = self.cache.execute("select items from results where key = ?", [key]).fetchone() if complete else None
         if row:

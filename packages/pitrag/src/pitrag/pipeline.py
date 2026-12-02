@@ -137,6 +137,14 @@ def _vectors(docs: pd.DataFrame, vstore: VectorStore, embedder) -> dict[str, np.
     return have
 
 
+def embed_ahead(records: list[Record], registry: Registry, vstore: VectorStore, embedder) -> None:
+    """Embed and store every chunk text of `records` that has no stored vector yet. Vectors are keyed by text
+    hash, so this can run before poll(), outside any lock around the index connection: poll() then finds
+    them stored and only appends (service.Poller does this)."""
+    if records:
+        _vectors(to_frames(records, registry)[0], vstore, embedder)
+
+
 def _apply(con, vstore: VectorStore, records: list[Record], registry: Registry, embedder,
            indexed_at: pd.Timestamp) -> pd.Timestamp:
     """Append a batch's records to the live index; return the indexed_at its commit records.
@@ -285,10 +293,14 @@ def recover(store: RawStore, vstore: VectorStore, con, registry: Registry, embed
 def rebuild(settings: Settings, store: RawStore, vstore: VectorStore, db: Path, registry: Registry) -> None:
     """A fresh live index at `db` from the raw store: every committed batch appended with its recorded
     indexed_at, in the order they were appended live (indexed_at, then the order begun), with stored
-    vectors only, then the watermark the live index would hold. `db` must not exist yet (test T4)."""
+    vectors only, then the watermark the live index would hold. `db` must not exist yet (test T4), nor its
+    write-ahead log `<db>.wal`: DuckDB would replay a stale one into the fresh index."""
     db = Path(db)
     if db.exists():
         raise FileExistsError(f"{db} exists: rebuild writes a fresh index only")
+    wal = db.with_name(db.name + ".wal")
+    if wal.exists():
+        raise FileExistsError(f"{wal} exists: a stale wal would replay into the fresh index; remove it first")
     create_live(db)
     con = index.connect(db)
     try:
@@ -303,9 +315,32 @@ def rebuild(settings: Settings, store: RawStore, vstore: VectorStore, db: Path, 
         con.close()
 
 
+def month_windows(since, until) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """[since, until] cut at UTC calendar-month starts: [(since, m1), (m1, m2), ..., (mk, until)]."""
+    since, until = index.utc(since), index.utc(until)
+    if until < since:
+        raise ValueError(f"backfill window ends ({until}) before it starts ({since})")
+    out, a = [], since
+    while True:
+        b = (a.tz_localize(None).to_period("M") + 1).to_timestamp().tz_localize("UTC")
+        if b >= until:
+            out.append((a, until))
+            return out
+        out.append((a, b))
+        a = b
+
+
 def backfill(settings: Settings, source, since, until, research_root: Path, db: Path, registry: Registry,
              embedder=None, client=None, vstore: VectorStore | None = None) -> dict:
     """Fetch history into a separate RawStore(research_root) and bulk-build the research index `db`.
+
+    The window is walked in UTC calendar months (month_windows): each month is fetched and committed as its
+    own batch in the research raw store, so a long range never hits a source's page limit in one request
+    run, nor holds every month's records at once. When a month fails, the months before it stay committed
+    and a RuntimeError names the month to resume from (`--from`); the index is built only by a run that
+    completes, over everything the research raw store holds. SEC is the exception: its fetch reads each
+    company's whole submissions file whatever the window, so it runs as one window, and it covers only
+    `filings.recent` (about the last 1000 filings per company): older filings are not backfilled.
 
     Provider time (to_frames(research=True)), every row backfilled. Stored vectors (`vstore`, default the
     one in settings.data_dir) are reused; the rest are embedded with `embedder` when given, else with
@@ -313,7 +348,7 @@ def backfill(settings: Settings, source, since, until, research_root: Path, db: 
     `db` that exists and is not a research index (a live index, an older schema, any other file) is refused
     before anything is fetched or written.
     """
-    db, now = Path(db), pd.Timestamp.now(tz="UTC")
+    db = Path(db)
     if db.exists():
         kind = None
         try:
@@ -328,15 +363,31 @@ def backfill(settings: Settings, source, since, until, research_root: Path, db: 
             raise ValueError(f"{db} exists and is not a research index ({kind or 'unknown'}): "
                              "backfill never overwrites it (a live index is never rebuilt from provider time)")
     store = RawStore(research_root)
-    if client is None:
+    windows = ([(index.utc(since), index.utc(until))] if source.name == "sec" else month_windows(since, until))
+    own = client is None
+    if own:
         import httpx
-        with httpx.Client() as c:
-            records = source.fetch(c, registry, index.utc(since), index.utc(until))
-    else:
-        records = source.fetch(client, registry, index.utc(since), index.utc(until))
-    bid = store.begin_batch(source.name, now)
-    new = store.add([_refetched(r, now) for r in records], bid)
-    store.commit_batch(bid, now)
+        client = httpx.Client()
+    new = 0
+    try:
+        for a, b in windows:
+            try:
+                records = source.fetch(client, registry, a, b)
+            except Exception as e:  # never the message of an unexpected error: it may carry a request
+                why = str(e) if isinstance(e, SourceError) else f"{type(e).__name__} during fetch"
+                done = f"{windows[0][0]:%Y-%m-%d} to {a:%Y-%m-%d} stored in {research_root}" if a > windows[0][0] \
+                    else "nothing stored"
+                raise RuntimeError(f"backfill of {source.name} stopped at the month from {a:%Y-%m-%d}: {why}; "
+                                   f"{done}; resume with --from {a:%Y-%m-%d} (the index is built when a run "
+                                   "completes)") from None
+            now = pd.Timestamp.now(tz="UTC")
+            bid = store.begin_batch(source.name, now)
+            new += len(store.add([_refetched(r, now) for r in records], bid))
+            store.commit_batch(bid, now)
+            del records
+    finally:
+        if own:
+            client.close()
     everything = [r for rs in store.records_by_batch().values() for r in rs]
     docs, tickers = to_frames(everything, registry, research=True)
     docs = _bulk_flags(docs)
@@ -365,7 +416,7 @@ def backfill(settings: Settings, source, since, until, research_root: Path, db: 
     finally:
         con.close()
     vstore.put({h: np.asarray(v, dtype=np.float32) for h, v in rows})
-    return {"new": len(new), "docs": len(docs), "chunks": len(ch)}
+    return {"new": new, "docs": len(docs), "chunks": len(ch), "windows": len(windows)}
 
 
 def _refetched(r: Record, now: pd.Timestamp) -> Record:

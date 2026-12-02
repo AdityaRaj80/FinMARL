@@ -43,12 +43,12 @@ def test_pending_batch_visible_after_crash(tmp_path):
     b = s.begin_batch("alpaca", T)
     assert len(s.add([rec("r1"), rec("r2")], b)) == 2
     fresh = RawStore(tmp_path)
-    pend = fresh.pending_batches()
+    pend = fresh.pending_batches(with_ids=True)
     assert [p["batch_id"] for p in pend] == [b] and sorted(pend[0]["ids"]) == ["r1", "r2"]
     assert list(fresh.batches()) == []
     fresh.commit_batch(b, T + pd.Timedelta(minutes=1))
     assert fresh.pending_batches() == []
-    done = list(RawStore(tmp_path).batches())
+    done = list(RawStore(tmp_path).batches(with_ids=True))
     assert [d["batch_id"] for d in done] == [b] and sorted(done[0]["ids"]) == ["r1", "r2"]
 
 
@@ -99,3 +99,31 @@ def test_vectors_roundtrip_bytes_identical(tmp_path):
     got = VectorStore(tmp_path).get(["h1", "h2", "h3", "zz"])
     assert got["h1"].tobytes() == a.tobytes() and got["h2"].tobytes() == b.tobytes()
     assert set(got) == {"h1", "h2", "h3"} and got["h1"].dtype == np.float32
+
+
+def test_batch_log_paths_never_read_record_files(tmp_path, monkeypatch):
+    """I6: last_success, batches() and pending_batches() read batches.jsonl only (ids only when asked)."""
+    from pathlib import Path
+
+    import pitrag.store as st
+    from pitrag import pipeline
+    s = RawStore(tmp_path)
+    b = s.begin_batch("alpaca", T)
+    s.add([rec("r1"), rec("r2")], b)
+    s.commit_batch(b, T)
+    b2 = s.begin_batch("alpaca", T + pd.Timedelta(hours=1))
+    s.add([rec("r3")], b2)
+    real = st._read
+
+    def only_the_log(path):
+        if Path(path) != s.log:
+            raise AssertionError(f"read a record file: {path}")
+        return real(path)
+
+    monkeypatch.setattr(st, "_read", only_the_log)
+    assert pipeline.last_success(s) == {"alpaca": T}
+    assert [x["batch_id"] for x in s.batches()] == [b] and "ids" not in next(iter(s.batches()))
+    assert [x["batch_id"] for x in s.pending_batches()] == [b2]
+    monkeypatch.setattr(st, "_read", real)
+    assert sorted(s.pending_batches(with_ids=True)[0]["ids"]) == ["r3"]
+    assert sorted(next(iter(s.batches(with_ids=True)))["ids"]) == ["r1", "r2"]

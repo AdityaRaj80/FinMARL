@@ -265,7 +265,7 @@ def test_backfill_uses_provider_time_and_separate_index(tmp_path):
     history = [rec("alp:h1", pub, "Apple record quarter iPhone", body="Apple reported a record quarter."),
                rec("alp:h2", pub + pd.Timedelta(days=1), "Microsoft cloud outlook", ticker="MSFT",
                    updated=pub + pd.Timedelta(days=3))]
-    src = FakeSource("alpaca", [history])
+    src = FakeSource("alpaca", [history] * 12)  # one fetch per calendar month
     research_root, rdb = tmp_path / "research", tmp_path / "research.duckdb"
     pipeline.backfill(s, src, pd.Timestamp("2018-01-01", tz="UTC"), pd.Timestamp("2018-12-31", tz="UTC"),
                       research_root, rdb, REGISTRY, StubEmbedder())
@@ -393,3 +393,44 @@ def test_rebuild_equals_incremental_after_commit_crash(tmp_path, monkeypatch):
         assert json.dumps(x, sort_keys=True) == json.dumps(y, sort_keys=True)
         n_items += len(x["items"])
     assert n_items > 0
+
+
+def test_backfill_walks_calendar_months(tmp_path):
+    """I7: one fetch and one committed research batch per calendar month; a failure keeps the months done."""
+    s = settings(tmp_path)
+    jan, feb, mar, apr = (pd.Timestamp(f"2018-0{m}-01", tz="UTC") for m in (1, 2, 3, 4))
+    history = [rec("alp:j", jan + pd.Timedelta(days=20), "Apple January iPhone sales"),
+               rec("alp:f", feb + pd.Timedelta(days=3), "Apple February outlook"),
+               rec("alp:m", mar + pd.Timedelta(days=9), "Apple March record quarter", body="Apple record quarter."),
+               rec("alp:a", apr + pd.Timedelta(days=2), "Apple April supplier news")]
+
+    class Months(FakeSource):
+        def __init__(self, fail_on=None):
+            super().__init__("alpaca", [])
+            self.fail_on = fail_on
+
+        def fetch(self, client, registry, since, now):
+            self.calls.append((since, now))
+            if self.fail_on is not None and since == self.fail_on:
+                raise SourceError("alpaca", 503, "service unavailable")
+            return [replace(r, fetched_at_utc=now) for r in history if since <= r.published_utc <= now]
+
+    root, rdb = tmp_path / "research", tmp_path / "research.duckdb"
+    since, until = jan + pd.Timedelta(days=14), apr + pd.Timedelta(days=9)
+    src = Months(fail_on=mar)
+    with pytest.raises(RuntimeError, match="2018-03-01") as e:
+        pipeline.backfill(s, src, since, until, root, rdb, REGISTRY, StubEmbedder())
+    assert "--from 2018-03-01" in str(e.value)
+    assert src.calls == [(since, feb), (feb, mar), (mar, apr)]
+    store = RawStore(root)
+    assert len(list(store.batches())) == 2 and store.pending_batches() == []
+    assert [r.id for r in store.records(["alp:j", "alp:f", "alp:m"])] == ["alp:f", "alp:j"]
+
+    src = Months()
+    out = pipeline.backfill(s, src, mar, until, root, rdb, REGISTRY, StubEmbedder())
+    assert src.calls == [(mar, apr), (apr, until)]
+    assert len(list(RawStore(root).batches())) == 4 and out["docs"] == 4
+    rcon = index.connect(rdb, read_only=True)
+    assert sorted(x[0] for x in rcon.execute("select doc_id from docs").fetchall()) == [
+        "alp:a", "alp:f", "alp:j", "alp:m"]
+    rcon.close()

@@ -76,3 +76,25 @@ def test_provider_pair_allowlist(tmp_path):
     assert sorted(q([("alpaca", "fiscal.ai"), ("alpaca", "benzinga")])) == ["a", "c"]
     assert sorted(q([("alpaca", "*")])) == ["a", "b", "c"] == sorted(q(["alpaca"]))
     assert q([("fnspid", "*")]) == []
+
+
+def test_ticker_is_canonicalised(tmp_path):
+    """I2: a former symbol, any case or a dotted share class all retrieve as the registry's ticker."""
+    from pitrag.entities import Entity
+    reg = Registry([Entity("META", "Meta Platforms", "Tech", ("meta",), None, ("FB",)),
+                    Entity("BRK-B", "Berkshire Hathaway", "Finance", ("berkshire",))])
+    db = build(tmp_path, [article("m1", "2026-03-02", "Meta ships new glasses", ticker="META",
+                                  body="Meta shipped glasses."),
+                          article("b1", "2026-03-02", "Berkshire buys more stock", ticker="BRK-B",
+                                  body="Berkshire bought stock.")])
+    r = Retriever(db, tmp_path / "cache.sqlite", tmp_path / "ledger.jsonl", reg, embedder=StubEmbedder(),
+                  allowed=ALLOWED)
+    meta = r.retrieve("META", at("2026-03-04"), "company", "Meta glasses")
+    assert ids(meta) == ["m1"]
+    assert r.retrieve("FB", at("2026-03-04"), "company", "Meta glasses") == meta
+    assert r.retrieve("meta", at("2026-03-04"), "company", "Meta glasses") == meta
+    brk = r.retrieve("brk.b", at("2026-03-04"), "company", "Berkshire stock")
+    assert ids(brk) == ["b1"] and brk[0]["ticker"] == "BRK-B"
+    import json
+    logged = [json.loads(x)["ticker"] for x in (tmp_path / "ledger.jsonl").read_text().splitlines()]
+    assert logged == ["META", "META", "META", "BRK-B"]

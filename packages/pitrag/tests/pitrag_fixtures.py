@@ -52,3 +52,16 @@ def build(tmp_path, rows, name="rag.duckdb"):
                     [(h, stub.encode(t).tolist()) for h, t in zip(ch.text_hash, ch.text)])
     con.close()
     return db
+
+
+def filings_index(tmp_path, rows, name="filings.duckdb"):
+    """A research filings index; rows are (ticker, accession, day, text)."""
+    from pitrag.finance import filings
+    f = pd.DataFrame({"ticker": [r[0] for r in rows], "issuer": ["Apple"] * len(rows),
+                      "accession": [r[1] for r in rows], "accepted": [at(r[2], 16) for r in rows],
+                      "available_at": [at(r[2]) for r in rows], "url": ["https://www.sec.gov/x"] * len(rows),
+                      "text": [r[3] for r in rows]})
+    docs, tickers, chunks = filings.filing_docs(f)
+    db = tmp_path / name
+    index.build(docs, tickers, chunks, db, keep_body=True)
+    return db

@@ -91,3 +91,13 @@ def test_sources_must_be_mapping_and_stale_positive(tmp_path):
         _load(tmp_path, "data_dir: x\nsources: [a]\n")
     with pytest.raises(ValueError, match="stale_after_polls"):
         _load(tmp_path, "data_dir: x\nstale_after_polls: 0\n")
+
+
+def test_other_embed_model_refused(tmp_path):
+    """I8: the index is built with one model; a different embed_model would silently mismatch it."""
+    cfg = tmp_path / "p.yaml"
+    cfg.write_text(EXAMPLE.read_text(encoding="utf-8").replace("embed_model: BAAI/bge-base-en-v1.5",
+                                                               "embed_model: intfloat/e5-base-v2"),
+                   encoding="utf-8")
+    with pytest.raises(ValueError, match="only BAAI/bge-base-en-v1.5 is supported"):
+        load_settings(cfg)
