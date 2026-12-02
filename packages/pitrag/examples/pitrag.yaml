@@ -1,0 +1,16 @@
+data_dir: ./pitrag-data            # index, cache, raw store, ledger
+universe:                          # tickers; optional per-ticker overrides
+  - AAPL
+  - MSFT
+  - {ticker: META, aliases: [facebook], former: [FB]}
+sources:
+  alpaca: {enabled: true, licence: "non-commercial research", poll_minutes: 10}
+  sec:    {enabled: true, licence: "public domain (SEC)",    poll_minutes: 10}
+  rss_businesswire: {enabled: false, licence: "...", url: "..."}
+allowed:                           # explicit [source, provider] pairs; empty means the Retriever refuses to run
+  - [alpaca, benzinga]
+  - [alpaca, fiscal.ai]
+  - [sec, sec]
+decision_time: "17:00 America/New_York"
+embed_model: BAAI/bge-base-en-v1.5
+max_cutoff: null                   # policy hook: a date, or a callable injected by the host project
