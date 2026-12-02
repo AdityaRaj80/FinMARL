@@ -1,0 +1,84 @@
+{
+  "artifact_sha256": {
+    "bandit.npy": "1470bc09ccfa75f2e7b9d5409766a4428e4a888b9f541a2a9c11d2a674049793",
+    "heuristic.json": "07b08553d628c2eb0d9cc975a8fb5f67aafecc8272856bb87ce066aa08560659",
+    "ippo_0.pt": "ea999add70d7b9fad283cefa04e52a914f6c346b291d042d6a583d7fee55330b",
+    "ippo_1.pt": "e3db96e55eaadd3109f30106fa2071fd42c0ae57dd415f15fbafe567630d3d30",
+    "ippo_2.pt": "b3efe10baf11228048516feb302c81ee2df28ea6d9218affe3d599fb5333002f",
+    "ippo_3.pt": "38c64b4c800a4d89d62aa0a56c696d1004979097ba8efd731ab3feeca5f1bc37",
+    "ippo_4.pt": "56f15a2b53cd2ae1bc99a818ca145404724650755b9d74e6dee3af9e2813736c",
+    "mappo_0.pt": "f208251c7991a579879ecfaaefa827e9c97db2f058b15a2d178c5f69ffa36cc0",
+    "mappo_1.pt": "f3cb1ce28168bb9efa992aa8a5a27ab34ab081c1e998c6f3e31690617658f012",
+    "mappo_2.pt": "b41e96d539557a67789c6d0f2d12a3750ff2383c094deac2e768c23eb3008c5c",
+    "mappo_3.pt": "87f0e90d801f1fe078d66d9a366f31a863f0d0f0258fd94498526cf1d42871dc",
+    "mappo_4.pt": "5bd07bcc721438b8473318583424ecf7c4b9336b8918e75205e38e6247bb8cc7",
+    "ppo_0.pt": "02ee9dc77c6f14432694001f67ff92bbc938031a28caae40d16a73da319813da",
+    "ppo_1.pt": "5daad4057ff9eae05baf96708c9f92ec2fa55ce5f1bbfaae7d077a4cb0b65a2d",
+    "ppo_2.pt": "03f77747fdfdb74ab3f710ebc56af2d54c0321d05849ca4b42c0dd877c3747f3",
+    "ppo_3.pt": "f751aaea3bd68ee1ee8f89b04ead8e5479f6faad5b5351396fc7e300ca6f9691",
+    "ppo_4.pt": "230265e45f5b5e54b7b1033b4082bb292741464f9a07a06e67617f6af31edae4"
+  },
+  "code_sha256": {
+    "scripts/run_marl.py": "36ca354472c381da3fafc163df973bd6bd63922e61c966b1284b009f56ae099e",
+    "src/aegis/backtest.py": "6c109e6a425c388bb5b5ae80714f48eb857b25c727b801fd9343dc004489b935",
+    "src/aegis/marl/env.py": "8e8f2a2aa9ae4b4cc5c03c3875effbb0edb28fa9ef74dc5c35c30d119fa1c0b4",
+    "src/aegis/marl/policies.py": "d8ede35c8a9cc172f333aadb633ce17cd39ff055f85df945383b35d26988f376",
+    "src/aegis/marl/ppo.py": "1c01277ffd2eceff302d7b2c8d9cfe53188dd1e5e094951f840ad6d678223d4c",
+    "src/aegis/paper.py": "d0689ff84e217931ebf341f8cdd63db154f095259b35b8b51311e3e9f515330d"
+  },
+  "protocol": "marl-purged-outcomes-v1",
+  "settings": {
+    "costs": {
+      "budget": 8,
+      "cost_bps": 5.0,
+      "drawdown": 0.5,
+      "false_alert": 0.0001,
+      "tool": 5e-05,
+      "turnover": 1.0
+    },
+    "exit_ranks": [
+      8,
+      12,
+      16,
+      20
+    ],
+    "ppo": {
+      "clip": 0.2,
+      "entropy": 0.01,
+      "envs": 8,
+      "episode": 26,
+      "epochs": 4,
+      "gamma": 0.99,
+      "hidden": [
+        128,
+        128
+      ],
+      "lam": 0.95,
+      "lr": 0.0003,
+      "minibatch": 128,
+      "reward_scale": 100.0,
+      "steps": 64,
+      "updates": 150,
+      "value_coef": 0.5
+    },
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ]
+  },
+  "train_years": [
+    2019,
+    2021
+  ],
+  "training_inputs_sha256": "87f41e4795de83d7cac398e083fbe69b732819b73fd7d2b62a34aa0ed1f0a8a4",
+  "window": {
+    "decisions": 151,
+    "first_decision": "2019-01-02",
+    "last_decision": "2021-12-22",
+    "last_outcome": "2021-12-30",
+    "start": 0
+  }
+}
